@@ -1,0 +1,70 @@
+# EZY Rebuild Plan
+
+Updated Dec 10 2026. Master for order, owners and Done-when. Replaces the Nov 13 plan and `ROADMAP.md` (delete `ROADMAP.md`). Scope is in `PRODUCT-SPEC.md`, choices in `DECISIONS.md`, validation/operational inputs in `OPEN-DECISIONS.md`. Tontu's decisions in chat outrank this file. Times are estimates, not measurements, to be replaced after the first real-phone tests.
+
+## What is kept and what changes
+
+Kept: the Express backend base (migrations 001 to 004, offline sessions, sync with `pending`, about 45 tests), the Flutter offline queue, PDF reports and marks conversion, the native Kotlin and Swift modules.
+
+Changes: no lecturer accounts, everyone registers as a student, admin-appointed coordinators with a signed role grant, signal version 02, 14-day sync window, carryover-course enrollment behind a school flag, online live attendance feed plus offline queue, school-configured fee lockout, academic-year profile progression, account deletion, PIN change and wallet step-up PIN. Schools and per-school settings, HOD/admin websites, optional face photo, wallet and Note Hub remain in scope.
+
+## Team
+
+| Owner | Owns | First week |
+|---|---|---|
+| Tontu | Design system, all screens, HOD and admin design, spec and docs | Identity and components, student flow, put these docs into both repos, plan launch-day course registration |
+| Leonard | Native Bluetooth (Kotlin, then Swift), Flutter bridge, signal v02 review | Confirm slot length, filter and check value; Android module sends and hears the fixed test payload on two phones, with readable failures |
+| Herman | Backend phases 3 to 6, then beacon firmware | Schools, settings and roles migrations; session upload with secret; v02 sync check with tests |
+
+Working rules: one milestone per task, one branch per task, pull request into main, never push to main, a different teammate reviews, `flutter analyze` and `npm test` reported honestly, anything unclear is asked before it is coded.
+
+## Phases
+
+Core attendance (phases 0 to 7) must be pilot-ready by about early March, roughly 15 weeks. Phase 1 (Leonard) and phases 3 to 5 (Herman) run in parallel.
+
+Phase 1 is the BLE go/no-go gate for the attendance UI and pairing claims. First prove Android-to-Android and one Android/iPhone direction with the frozen payload and check-in confirmation on real phones. Continue independent school/account groundwork in parallel, but do not claim Bluetooth support or commit to the full attendance interface until the gate passes. If a pairing fails, document the tested coordinator-phone/beacon fallback before expanding.
+
+| Phase | What | Estimate | Needs first |
+|---|---|---|---|
+| 0 | Docs in both repos, API contract v0.3, frozen BLE vectors, tag `demo-v0`, migrations tool, matricule pattern, repos into the Tekcon organization | 2 to 3 days | Nothing |
+| 1 | Bluetooth v02: Kotlin module, Flutter bridge, Swift module, frozen-vector agreement, real-phone matrix, phone-lock confirmation | 3 to 5 weeks | 0 |
+| 2 | Trust model on the server: session upload with secret, v02 sync check, 14-day window, QR handover, manual add | 2 weeks | 0, signal frozen |
+| 3 | Schools, departments, classes, semesters, settings (including carryover switch), role-to-actions table, audit log | 1 to 2 weeks | 0 |
+| 4 | Accounts: registration without roles/roster gate, optional face photo, consent, "This is not me", PIN change/reset, device binding, signed role grant, academic-year progression, account deletion | 2 weeks | 3 |
+| 5 | Admin website (appoint, revoke, audit) and HOD website (read-only views, exports) | 2 weeks | 3, 4 |
+| 6 | Coordinator tools: coordinator-made courses, carryovers, online live attendance feed, sessions, reports, marks, risk alerts, local notifications | 3 to 4 weeks | 2 to 4 |
+| 7 | Release safety: version check, store tracks, TestFlight, hosted database, staging, crash reporting | 1 to 2 weeks | 4 |
+| 8 | Fapshi fee and deposit, then wallet | 6 to 8 weeks | 6, company registered, Fapshi account |
+| 9 | Note Hub | 3 to 4 weeks | 6 |
+| 10 | Beacons (parallel) | 4 to 6 weeks | Signal frozen |
+| 11 | March pilot or launch: 1 to 2 classes, consent, metrics, first monitor report | 4 to 6 weeks | 0 to 7 |
+
+Reality check: phases 8 and 9 do not fit before March on top of attendance. Fee, wallet and Note Hub switch on per school, so March ships whatever is ready. Build order after attendance: Fapshi fee and deposit, wallet, Note Hub. A thin Fapshi test (one sandbox deposit) can happen early.
+
+## Done when
+
+- **Phase 0:** both repos hold identical contract/spec docs; empty database builds through migrations and tests pass; matricule pattern tested on 5 real formats.
+- **Phase 1:** Kotlin, Swift and Flutter match all frozen test vectors; two Android phones exchange the fixed payload and each failure shows a clear message; each supported Android/iPhone pairing is measured on real phones; attendance is saved only after confirmation. Keep foreground/screen-awake policy for any unverified pairing.
+- **Phase 2:** a copied signal fails after its slot; a forged check value is rejected; an offline check-in syncs correctly after the session ends; a check-in older than 14 days is refused; a second coordinator broadcasts the same session after a QR scan.
+- **Phase 3:** a second school with its own departments, matricule pattern and settings is added without code changes.
+- **Phase 4:** wrong matricule format rejected (no roster gate); a student cannot become coordinator without an appointment; Refresh makes the Switch appear and it keeps working offline; a locked account stays locked across IPs; a second phone cannot log in without a reset; expired grant shows Refresh; a coordinator removed after a session started still gets that session accepted; PIN change and in-app/web deletion requests work.
+- **Phase 5:** an admin appoints a coordinator and the Switch appears after Refresh; an HOD sees only their department; a forwarded HOD code can be rotated; every HOD login is logged.
+- **Phase 6:** a coordinator creates a course, starts a session, online check-ins appear in the live feed, offline check-ins queue and sync later, carryover students can enroll when enabled, one student is added by hand, session reports and marks PDF agree, and a student under the risk line is alerted. Rejected session uploads show a clear state and reason.
+- **Phase 7:** release test passes: install the previous version, log in, save five check-ins offline, update, still logged in and all five sync, on a real Android phone and a real iPhone.
+- **Phase 8:** a sandbox deposit and a withdrawal to the registered number complete with account-PIN step-up; configured fee deadline lockout and reminders work.
+- **Phase 10:** a beacon replays a phone-made session; a student at the back row of each tested NAHPI hall hears it; a student in the corridor does not (transmit power set per hall); range results recorded.
+- **Phase 11:** consent screen live, privacy policy published, first monitor report written.
+
+## Risks
+
+- Android broadcasting and all iPhone behaviour are untested on real phones.
+- An iPhone broadcasts only while EZY is on screen.
+- A relayed signal within one slot can mark an absent friend present.
+- A forwarded HOD code exposes named attendance until it is rotated.
+- A removed coordinator keeps the Switch until their phone next refreshes; the server still rejects sessions started after the removal.
+- The team is on Windows, so iOS builds depend on a cloud build service.
+- Estimates assume three people working at the same time.
+
+## Launch day
+
+Before every semester Tekcon meets all coordinators: they create normal accounts and give matricules, the admin assigns them, and the courses are registered together from the Form B list. Then each coordinator taps Refresh. Semester dates are set in the admin semester record; pilot and launch dates are not known yet. Collect matricule examples beforehand.
