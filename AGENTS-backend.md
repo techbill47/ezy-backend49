@@ -39,6 +39,8 @@ Express API for EZY: students, coordinators, HOD website, admin website. Node 20
 
 Admin work for school/department structures, HOD codes, semesters and ordered level maps is done by scripts. Admins toggle carryover courses and fee activation/grace days through the admin settings route; audit each change.
 
+The Phase 2 server trust milestone is not complete in the current scaffold. Do not add session upload, attendance sync, or manual-mark endpoints without user identity, coordinator appointment-history, and course models. Revisit those endpoints and their end-to-end acceptance checks in Phase 6, after Phases 4 and 5 provide the account and appointment foundations and Phase 6 provides courses. QR handover also requires app-side validation.
+
 ## Working rules
 
 - One milestone per task and one branch per task. Git operations are authorized when the user requests them or they are necessary to complete the task: Codex may commit, push task branches, create or update pull requests, and merge pull requests after checking their target, diff, and required status. Do not force-push or bypass repository protections or required checks. Push directly to `main` only when the user explicitly requests it. If the required Git hosting tool or credentials are unavailable, finish the local work and report the blocker.
