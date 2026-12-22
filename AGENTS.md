@@ -19,7 +19,7 @@ Updated Dec 11 2026. This is the shared entry point for every Codex task in this
 - Keep coordinator authorization server-side and validate appointment history at session start. A role flag from local plain storage is not authorization.
 - No student roster gate at launch. Carryover enrollment is student self-service only when the school-admin feature flag is enabled.
 - The wallet API draft uses account-PIN step-up confirmation. Confirm this factor with Tontu before Phase 8 implementation. Do not store or log the PIN.
-- Do not push or publish. The user handles Git push when appropriate. Check whether a Git repository exists before relying on Git workflows; the workspace may be a plain folder.
+- Git operations are authorized when the user requests them or they are necessary to complete the task: Codex may commit, push task branches, create or update pull requests, and merge pull requests after checking their target, diff, and required status. Do not force-push or bypass repository protections or required checks. Push directly to `main` only when the user explicitly requests it. If the required Git hosting tool or credentials are unavailable, finish the local work and report the blocker.
 - Do not claim a test was run unless it was. For documentation-only changes, inspect the resulting docs and report that no application tests were run.
 
 ## End-of-task checklist

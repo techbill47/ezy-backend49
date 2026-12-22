@@ -2,6 +2,12 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-22 - Authorize task-scoped Git operations
+
+- Updated `AGENTS.md` and `AGENTS-backend.md` to allow Codex to commit, push task branches, create/update pull requests, and merge pull requests when requested or needed to complete a task, while forbidding force-pushes and protection/check bypasses. Direct pushes to `main` still require an explicit request.
+- Reviewed the current branch and remote state. The bootstrap branch exists on origin, but no bootstrap pull request was found. No application files or API behavior changed; no application tests were run.
+- Open input: GitHub authentication and pull-request creation/merge capability must be available to carry out the requested bootstrap merge.
+
 ## 2026-12-22 - Reconcile missing historical backend base
 
 - Updated backend instructions and rebuild-plan status to record that migrations 001-004 and the earlier source/test base are absent from this workspace. Documented a fresh sequential migration history starting at 001 if the earlier base cannot be recovered.

@@ -41,7 +41,7 @@ Admin work for school/department structures, HOD codes, semesters and ordered le
 
 ## Working rules
 
-- One milestone per task, one branch per task, pull request into main, never push to main.
+- One milestone per task and one branch per task. Git operations are authorized when the user requests them or they are necessary to complete the task: Codex may commit, push task branches, create or update pull requests, and merge pull requests after checking their target, diff, and required status. Do not force-push or bypass repository protections or required checks. Push directly to `main` only when the user explicitly requests it. If the required Git hosting tool or credentials are unavailable, finish the local work and report the blocker.
 - All new routes under `/api/v1`. Add fields only, never remove or rename. A breaking change is `/api/v2`.
 - Validate every input with zod. Database constraints enforce uniqueness. Sync is idempotent.
 - Schema changes through numbered migrations only. Two-step removal: add, deploy, remove later.
