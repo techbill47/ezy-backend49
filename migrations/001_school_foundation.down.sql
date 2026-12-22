@@ -1,0 +1,10 @@
+DROP TABLE audit_log;
+DROP TABLE role_actions;
+DROP TABLE actions;
+DROP TABLE roles;
+DROP TABLE school_settings;
+DROP TABLE semesters;
+DROP TABLE classes;
+DROP TABLE school_levels;
+DROP TABLE departments;
+DROP TABLE schools;
