@@ -52,6 +52,7 @@ const configSchema = z.object({
     hallBeacons: z.boolean(),
     riskAlert: z.object({ percent: z.number().min(0).max(100), minSessions: z.number().int().positive() }).strict(),
     syncWindowDays: z.literal(14),
+    academicYearRolloverDate: dateSchema.nullable().optional(),
   }).strict().refine((settings) => !settings.fee.enabled || settings.fee.payWithinDays !== null, {
     message: 'fee.payWithinDays is required when fees are enabled',
     path: ['fee', 'payWithinDays'],

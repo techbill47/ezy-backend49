@@ -2,6 +2,14 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-22 - Implement Phase 4 accounts
+
+- Added fresh migration `002` for student accounts, one-device binding, hashed access sessions, database-backed IP rate counters, coordinator appointment history, deletion requests, and “This is not me” reports. Migration `001` was left unchanged; no operational school or semester data is seeded.
+- Added public school registration references and student registration/login/refresh/logout, current-PIN changes, progression, deletion request/cancel, reports, and optional self-photo APIs. PINs use salted scrypt; bearer tokens are random opaque values stored only as SHA-256 hashes. Coordinator grants are Ed25519-signed from current appointment and semester records. Photo I/O uses an adapter boundary with no provider selected.
+- Updated API and screen references, deployment notes, and this changelog. Flutter wiring, temporary-PIN reset and coordinator/admin photo access remain for later work. Required operational inputs: private signing key and client public-key distribution, private photo adapter, configured academic-year rollover date and level mapping, and approved privacy/retention terms.
+- Validation: `npm test` passed (12 tests); `node --check` passed for `src/app.js` and `src/services/accounts.js`; `git diff --check` passed. PostgreSQL migration execution was not run because no migration target is configured. No device or hosted storage checks were run.
+- Phase 2 remains incomplete: session upload, v02 validation/sync, pending reconciliation, 14-day boundary, session secret handling, and QR handover/app-side validation remain. They depend on Phase 4 account identity (now present), Phase 5 appointment management/history workflows, Phase 6 course models and session tooling, and app-side QR validation.
+
 ## 2026-12-22 - Track unfinished Phase 2 trust work in Phase 6
 
 - Updated `REBUILD-PLAN.md` and `AGENTS-backend.md` to record that Phase 2 server trust endpoints remain unfinished and to resume their end-to-end completion during Phase 6, after accounts, coordinator appointment history, and courses exist. Added its acceptance checks to Phase 6 so it is not treated as complete early.

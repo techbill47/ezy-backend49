@@ -23,4 +23,8 @@ The config supplies the school's name, short name and matricule pattern; departm
 
 The API shell does not add routes outside `API-CONTRACT.md`. Use numbered migrations; do not edit deployed migrations. Add a matching `.down.sql` file when a migration must be reversible.
 
+## Account deployment configuration
+
+Phase 4 uses migration `002_accounts.sql` and leaves operational school/semester records untouched. Set `ROLE_GRANT_PRIVATE_KEY` to the server's Ed25519 PEM and `ROLE_GRANT_KEY_ID` to its client-published key identifier before coordinator grants can be issued. Keep the private key outside source control. Optional photos are handled through the `configurePhotoStorage(adapter)` interface exported by `src/app.js`; provide private `put(key, buffer, contentType)` and `get(key)` operations from the deployment integration. No storage provider is selected by this repository. Until the adapter is installed, photo endpoints return `INTERNAL`.
+
 Read `AGENTS.md`, `AGENTS-backend.md`, and the specs before implementation work.
