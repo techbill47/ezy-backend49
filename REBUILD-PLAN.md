@@ -6,6 +6,8 @@ Updated Dec 10 2026. Master for order, owners and Done-when. Replaces the Nov 13
 
 The `ezy-backend49` workspace and GitHub repository were created without the earlier Express base, migrations 001 to 004, or its reported test suite. The retained-base statements and estimates below describe the earlier plan, not files currently available here. If that base is recovered, inspect and reconcile it before implementation. If it remains unavailable, use this phase order against the new scaffold and create a fresh numbered migration history starting at 001; do not invent the missing historical migrations or assume there is legacy data to migrate.
 
+Phase 3 is implemented in migration 001 and merged. Phase 2 is still unfinished. Its server endpoints need account identity, coordinator appointment history, and course records, which are supplied by Phases 4, 5, and 6; QR handover also needs app-side support. Revisit and finish the Phase 2 server trust work as an explicit carryover in Phase 6, after those dependencies exist. Do not mark Phase 2 complete before its acceptance checks pass.
+
 ## What is kept and what changes
 
 Kept: the Express backend base (migrations 001 to 004, offline sessions, sync with `pending`, about 45 tests), the Flutter offline queue, PDF reports and marks conversion, the native Kotlin and Swift modules.
@@ -32,11 +34,11 @@ Phase 1 is the BLE go/no-go gate for the attendance UI and pairing claims. First
 |---|---|---|---|
 | 0 | Docs in both repos, API contract v0.3, frozen BLE vectors, tag `demo-v0`, migrations tool, matricule pattern, repos into the Tekcon organization | 2 to 3 days | Nothing |
 | 1 | Bluetooth v02: Kotlin module, Flutter bridge, Swift module, frozen-vector agreement, real-phone matrix, phone-lock confirmation | 3 to 5 weeks | 0 |
-| 2 | Trust model on the server: session upload with secret, v02 sync check, 14-day window, QR handover, manual add | 2 weeks | 0, signal frozen |
+| 2 | Trust model on the server: session upload with secret, v02 sync check, 14-day window, QR handover, manual add | 2 weeks | 0, signal frozen; end-to-end completion is carried into Phase 6 after account, appointment, and course foundations |
 | 3 | Schools, departments, classes, semesters, settings (including carryover switch), role-to-actions table, audit log | 1 to 2 weeks | 0 |
 | 4 | Accounts: registration without roles/roster gate, optional face photo, consent, "This is not me", PIN change/reset, device binding, signed role grant, academic-year progression, account deletion | 2 weeks | 3 |
 | 5 | Admin website (appoint, revoke, audit) and HOD website (read-only views, exports) | 2 weeks | 3, 4 |
-| 6 | Coordinator tools: coordinator-made courses, carryovers, online live attendance feed, sessions, reports, marks, risk alerts, local notifications | 3 to 4 weeks | 2 to 4 |
+| 6 | Coordinator tools and Phase 2 carryover: coordinator-made courses, carryovers, finish session upload/v02 sync/pending reconciliation/14-day validation/manual add, verify QR handover with the app, live feed, reports, marks, risk alerts, local notifications | 3 to 4 weeks | 3 to 5; signal frozen |
 | 7 | Release safety: version check, store tracks, TestFlight, hosted database, staging, crash reporting | 1 to 2 weeks | 4 |
 | 8 | Fapshi fee and deposit, then wallet | 6 to 8 weeks | 6, company registered, Fapshi account |
 | 9 | Note Hub | 3 to 4 weeks | 6 |
@@ -53,7 +55,7 @@ Reality check: phases 8 and 9 do not fit before March on top of attendance. Fee,
 - **Phase 3:** a second school with its own departments, matricule pattern and settings is added without code changes.
 - **Phase 4:** wrong matricule format rejected (no roster gate); a student cannot become coordinator without an appointment; Refresh makes the Switch appear and it keeps working offline; a locked account stays locked across IPs; a second phone cannot log in without a reset; expired grant shows Refresh; a coordinator removed after a session started still gets that session accepted; PIN change and in-app/web deletion requests work.
 - **Phase 5:** an admin appoints a coordinator and the Switch appears after Refresh; an HOD sees only their department; a forwarded HOD code can be rotated; every HOD login is logged.
-- **Phase 6:** a coordinator creates a course, starts a session, online check-ins appear in the live feed, offline check-ins queue and sync later, carryover students can enroll when enabled, one student is added by hand, session reports and marks PDF agree, and a student under the risk line is alerted. Rejected session uploads show a clear state and reason.
+- **Phase 6 (including Phase 2 carryover):** a coordinator creates a course and starts a session; the server validates uploader appointment history, the session secret and v02 check values; forged checks and slots outside the session are rejected; offline check-ins return pending before upload and reconcile after upload; the inclusive 14-day boundary is enforced; manual marks are idempotent and audited; a second coordinator broadcasts the same session after QR handover; online check-ins appear in the live feed; carryovers, reports, marks and risk alerts work. Rejected uploads show a clear state and reason.
 - **Phase 7:** release test passes: install the previous version, log in, save five check-ins offline, update, still logged in and all five sync, on a real Android phone and a real iPhone.
 - **Phase 8:** a sandbox deposit and a withdrawal to the registered number complete with account-PIN step-up; configured fee deadline lockout and reminders work.
 - **Phase 10:** a beacon replays a phone-made session; a student at the back row of each tested NAHPI hall hears it; a student in the corridor does not (transmit power set per hall); range results recorded.

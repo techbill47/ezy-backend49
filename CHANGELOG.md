@@ -2,6 +2,12 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-22 - Track unfinished Phase 2 trust work in Phase 6
+
+- Updated `REBUILD-PLAN.md` and `AGENTS-backend.md` to record that Phase 2 server trust endpoints remain unfinished and to resume their end-to-end completion during Phase 6, after accounts, coordinator appointment history, and courses exist. Added its acceptance checks to Phase 6 so it is not treated as complete early.
+- Reviewed `API-CONTRACT.md`; no route shape or behavior changed. Documentation-only change; no application tests were run.
+- Open input: Phase 2 implementation and real app-side QR handover verification remain for Phase 6.
+
 ## 2026-12-22 - Provision local NAHPI school configuration
 
 - Provisioned `ezy_49` through the external school configuration script using NAHPI's published seven-department list, the published five-year engineering programme structure, the project-defined NAHPI matricule pattern and settings defaults, and the MINESUP 2026/2027 semester calendar. The migration remains free of operational seed rows.
