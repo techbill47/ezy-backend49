@@ -2,6 +2,12 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-22 - Reconcile missing historical backend base
+
+- Updated backend instructions and rebuild-plan status to record that migrations 001-004 and the earlier source/test base are absent from this workspace. Documented a fresh sequential migration history starting at 001 if the earlier base cannot be recovered.
+- Reviewed API and screen contracts; no API route, field, or app behavior changed. No application tests were run.
+- Open input: whether the earlier backend source can be recovered; if not, implementation will proceed from the current scaffold without a legacy data import.
+
 ## 2026-12-22 - Set up the backend development environment
 
 - Added the Node.js/Express ES module application shell, environment validation with Zod, PostgreSQL pool wiring, npm scripts, local environment template, ignore rules, and a README with setup steps.

@@ -12,7 +12,7 @@ Read before any task: `PRODUCT-SPEC.md`, `DECISIONS.md`, `BLE-SIGNAL-SPEC-v2.md`
 
 ## What this repo is
 
-Express API for EZY: students, coordinators, HOD website, admin website. Node 20, Express, plain JavaScript, PostgreSQL, zod, `node:test`. Numbered migrations 001 to 004 exist. The demo-v0 routes (`/api/...`) are legacy; target routes live under `/api/v1`.
+Express API for EZY: students, coordinators, HOD website, admin website. Node 20, Express, plain JavaScript, PostgreSQL, zod, `node:test`. The current `ezy-backend49` workspace was created without the earlier backend base or migrations 001 to 004. Treat it as a fresh implementation unless that base is recovered; do not claim the old migrations or tests exist, and do not fabricate them. Start a new sequential migration history at 001. The demo-v0 routes (`/api/...`) are legacy; target routes live under `/api/v1`.
 
 ## Product rules the backend must enforce
 
@@ -46,7 +46,7 @@ Admin work for school/department structures, HOD codes, semesters and ordered le
 - Validate every input with zod. Database constraints enforce uniqueness. Sync is idempotent.
 - Schema changes through numbered migrations only. Two-step removal: add, deploy, remove later.
 - Never log PINs, tokens or session secrets. Never send the session secret to students.
-- Keep parked trust-model code (`src/services/signal-check.js`, `src/trust-config.js`, migration 002 trust columns, `test/trust-model.test.js`) unchanged until Tontu decides reuse, revise or delete.
+- If the earlier backend base is recovered, keep its parked trust-model code (`src/services/signal-check.js`, `src/trust-config.js`, migration 002 trust columns, `test/trust-model.test.js`) unchanged until Tontu decides reuse, revise or delete. These files are not currently present in this workspace.
 - Each test suite creates its own department and school fixtures. Do not query the shared seeded row (`ORDER BY id LIMIT 1`).
 - Fix the Clerk-era leftovers: the auth is built in-house now.
 - Run `npm test` and report the result honestly, including failures that predate your change.

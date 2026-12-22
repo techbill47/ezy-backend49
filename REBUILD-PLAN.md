@@ -2,6 +2,10 @@
 
 Updated Dec 10 2026. Master for order, owners and Done-when. Replaces the Nov 13 plan and `ROADMAP.md` (delete `ROADMAP.md`). Scope is in `PRODUCT-SPEC.md`, choices in `DECISIONS.md`, validation/operational inputs in `OPEN-DECISIONS.md`. Tontu's decisions in chat outrank this file. Times are estimates, not measurements, to be replaced after the first real-phone tests.
 
+## Current backend workspace status (Dec 22 2026)
+
+The `ezy-backend49` workspace and GitHub repository were created without the earlier Express base, migrations 001 to 004, or its reported test suite. The retained-base statements and estimates below describe the earlier plan, not files currently available here. If that base is recovered, inspect and reconcile it before implementation. If it remains unavailable, use this phase order against the new scaffold and create a fresh numbered migration history starting at 001; do not invent the missing historical migrations or assume there is legacy data to migrate.
+
 ## What is kept and what changes
 
 Kept: the Express backend base (migrations 001 to 004, offline sessions, sync with `pending`, about 45 tests), the Flutter offline queue, PDF reports and marks conversion, the native Kotlin and Swift modules.
