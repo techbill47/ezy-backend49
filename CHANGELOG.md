@@ -2,11 +2,26 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-22 - Provision local NAHPI school configuration
+
+- Provisioned `ezy_49` through the external school configuration script using NAHPI's published seven-department list, the published five-year engineering programme structure, the project-defined NAHPI matricule pattern and settings defaults, and the MINESUP 2026/2027 semester calendar. The migration remains free of operational seed rows.
+- Verified the database contains one NAHPI school, seven departments, five ordered levels, 35 department/year classes and two semesters with the configured dates. Tontu confirmed the class matrix. A temporary second-school configuration was provisioned and removed after checking that a separate department, level, class, semester and settings record can be added with the same script. No department codes or sample matricules were invented.
+- Sources: [NAHPI departments](https://nahpi.cm/index.php), [NAHPI 2026/2027 admissions decision](https://www.nahpi.cm/public/uploads/news/docs/T66z0bJpetCPQfy4hZrv2vYN5Bw0uu6m2Lz665Wc.pdf), and [MINESUP 2026/2027 academic calendar](https://minesup.gov.cm/wp-content/uploads/2026/08/Calendrier_Academique_2026_2027.pdf).
+- No API or screen behavior changed. `npm test` passed (6 tests), the temporary second-school database check passed, and `npm run migration:up` completed without pending migrations.
+- Open input: confirm future semester dates and settings with NAHPI when its academic year or feature choices change.
+
 ## 2026-12-22 - Authorize task-scoped Git operations
 
 - Updated `AGENTS.md` and `AGENTS-backend.md` to allow Codex to commit, push task branches, create/update pull requests, and merge pull requests when requested or needed to complete a task, while forbidding force-pushes and protection/check bypasses. Direct pushes to `main` still require an explicit request.
-- Reviewed the current branch and remote state. The bootstrap branch exists on origin, but no bootstrap pull request was found. No application files or API behavior changed; no application tests were run.
-- Open input: GitHub authentication and pull-request creation/merge capability must be available to carry out the requested bootstrap merge.
+- Created and merged bootstrap PR #1 into `main` after verifying it targeted `main`, was mergeable, and had no required checks or reviews outstanding. No application tests were run for this documentation and bootstrap merge task.
+
+## 2026-12-22 - Start Phase 3 school foundation
+
+- Added fresh migration `001` for schools, departments, ordered school levels, classes, semesters, school settings, role/action mappings, and audit log; no real school or semester data is seeded.
+- Added a validated, transactional school provisioning script and Phase 3 checks for configuration relationships, dates, fee grace input, and the absence of operational rows in the migration. Documented deployment configuration use in `README.md`.
+- Reviewed `API-CONTRACT.md`, `PRODUCT-SPEC.md`, `DECISIONS.md`, `OPEN-DECISIONS.md`, `REBUILD-PLAN.md`, and `SCREENS-SPEC.md`. No route or screen behavior changed, so no contract or screen crosswalk edits were needed.
+- Validation: `npm test` and `node --check` on changed JavaScript. PostgreSQL migration execution was not run because no migration target is configured in the workspace.
+- Open inputs: operational school, department, class/level and semester configuration; final confirmation of per-school settings. This milestone is now based on the merged bootstrap commit.
 
 ## 2026-12-22 - Reconcile missing historical backend base
 
