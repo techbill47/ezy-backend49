@@ -11,6 +11,8 @@
     "dev": "node --watch src/server.js",
     "test": "node --test",
     "migration:create": "node scripts/create-migration.js",
+    "admin:create": "node scripts/create-admin.js",
+    "retention:expire": "node scripts/expire-retained-data.js",
     "migration:up": "node scripts/migrate.js up",
     "migration:down": "node scripts/migrate.js down"
   },

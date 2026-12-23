@@ -2,6 +2,14 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-23 - Implement Phase 5 admin operations step 1
+
+- Added migration `003_admin_operations.sql` without modifying migrations `001` or `002`: admin credentials/sessions, coordinator slots, temporary PIN state, legal holds, and retention fields. Added admin bootstrap and database retention-expiry scripts; migrations contain no operational school/semester/admin seed data.
+- Added admin login/search, coordinator appointment and revocation, temporary PIN reset, report review, guarded deletion processing, legal-hold management and audit-log APIs. Temporary PINs expire after the user-approved 30 minutes and are hashed at rest; request secrets, admin passwords and bearer tokens are not logged.
+- Recorded pilot deletion policy v0.1 in the decision registers and documented API/screen behavior. Completion remains blocked because attendance and wallet/payment records have no data models to retain or inspect; backup expiry and restore replay require deployment operations. Coordinator backup appointment behavior still depends on Phase 6 session records.
+- Validation: `npm test` passed (16 tests); `git diff --check` passed; `npm run migration:up` applied `003_admin_operations.sql` to the configured local PostgreSQL database. No rollback was run. No production migration, deployed adapter, or device check was run.
+- Remaining inputs: review pilot policy with local counsel before launch; configure private photo storage, schedule daily retention expiry, configure 35-day backup expiry/replay, create an admin through the operator-controlled bootstrap command, and implement attendance/payment retention models. Phase 2 session trust remains incomplete and resumes with Phase 6.
+
 ## 2026-12-23 - Confirm Phase 4 database migrations and tests
 
 - Recorded the user-run validation against the configured PostgreSQL database: `npm run migration:up` applied `001_school_foundation.sql` and `002_accounts.sql`; `npm test` passed all 12 tests.

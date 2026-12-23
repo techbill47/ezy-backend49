@@ -49,6 +49,10 @@ Full-app draft v0.4, Dec 10 2026. Replaces v0.3. Covers every area in PRODUCT-SP
 | UNSYNCED_DATA | 409 | Local attendance queue must be synced or its loss explicitly acknowledged before account deletion |
 | ALREADY_APPOINTED | 409 | |
 | COORDINATOR_LIMIT | 409 | Class already has 2 coordinators (database cap) |
+| PHASE_NOT_READY | 409 | Requested workflow depends on a later phase's server model |
+| POLICY_REQUIRED | 409 | Approved operational or retention policy is required before this action |
+| DELETION_BLOCKED | 409 | Account deletion has unresolved blockers; `details.blockers` lists reason codes |
+| PIN_CHANGE_REQUIRED | 403 | A one-time reset PIN must be replaced before other account actions |
 | ACCOUNT_LOCKED | 423 | 5 wrong PINs. `details.retryAfterSeconds` |
 | UPDATE_REQUIRED | 426 | App below the minimum version. Offline capture is never blocked by this |
 | RATE_LIMITED | 429 | |
@@ -130,7 +134,7 @@ Below recommended is a banner. Below minimum asks for an update but never blocks
 
 ## 4. Account and security
 
-Rate limits: student accounts lock after 5 wrong PINs for 15 minutes, doubling on repeated lockouts; additionally cap login at 100 attempts per IP per 15 minutes. Public deletion and “This is not me” requests are capped at 10 per IP per 15 minutes. Admin login locks after 5 wrong passwords for 15 minutes and caps at 20 attempts per IP per 15 minutes. HOD login caps at 10 failed attempts per IP per 15 minutes. Exceeding an IP cap returns `RATE_LIMITED` (429). HOD tokens last 12 hours. Photo and Note Hub files use private object storage; signed file URLs expire after 15 minutes. Retention periods are set only after school and local legal review; no arbitrary duration is hard-coded.
+Rate limits: student accounts lock after 5 wrong PINs for 15 minutes, doubling on repeated lockouts; additionally cap login at 100 attempts per IP per 15 minutes. Public deletion and “This is not me” requests are capped at 10 per IP per 15 minutes. Admin login locks after 5 wrong passwords for 15 minutes and caps at 20 attempts per IP per 15 minutes. HOD login caps at 10 failed attempts per IP per 15 minutes. Exceeding an IP cap returns `RATE_LIMITED` (429). HOD tokens last 12 hours. Photo and Note Hub files use private object storage; signed file URLs expire after 15 minutes. Account retention follows pilot policy v0.1; deployment must schedule the retention expiry job and configure backup expiry and deletion replay.
 
 ### POST /auth/register (Public, Built)
 ```
@@ -172,10 +176,10 @@ At Phase 4, courses and filters are empty until Phase 6 adds course models. The 
 ### POST /auth/set-pin (Built: current-PIN change only)
 ```
 Send: { currentPin, newPin }              // normal change
-  or  { temporaryPin, newPin }            // after a reset by the coordinator or admin
+  or  { temporaryPin, newPin }            // after a reset by the coordinator or admin; expires 30 minutes after issue
 Returns 200: { ok: true }
 ```
-The current-PIN change is built. Setting a new PIN bumps the token version and revokes sessions. Temporary-PIN reset support depends on coordinator/admin reset endpoints in Phase 5 and remains Target.
+Both current and one-time temporary PIN changes are built. A temporary PIN can authenticate only to install a replacement PIN; the account response includes `user.mustChangePin: true` and omits the coordinator grant until changed. Setting a new PIN clears the temporary credential, bumps the token version and revokes sessions.
 
 ### POST /me/academic-profile (Built)
 At or after the configured `schoolSettings.academicYearRolloverDate` (`YYYY-MM-DD`), student confirms their current level/class. This is self-reported because no roster is assumed. Server permits only the next ordered level in the same department and keeps the account, matricule, PIN, profile and historical attendance. The date and level/class mapping are operational school configuration; progression is refused when the date is absent or has not arrived.
@@ -523,31 +527,38 @@ The HOD token is a separate type from a student token.
 HodStudentRow: { id, matricule, name, classId, level, percent, atRisk }
 ```
 
-## 14. Admin website (Target)
+## 14. Admin website
 
-Responsive website on the same API. Email and password login, separate from student login. Admin accounts, school structures, departments, HOD codes and semester dates stay on scripts. Admins can toggle product settings, including carryover courses and fee activation/deadline, through the route below.
+Responsive website on the same API. Email and password login, separate from student login. Admin accounts, school structures, departments, HOD codes and semester dates stay on scripts. Admins can toggle product settings, including carryover courses and fee activation/deadline, through the route below. Admin credentials are created by `scripts/create-admin.js`; no initial admin or password is seeded. Admin tokens last 30 days. Five wrong passwords lock the account for 15 minutes; the IP limit is 20 attempts per 15 minutes.
 
-### POST /admin/login (Public)
+### POST /admin/login (Public, Built)
 ```
 Send: { email, password }
-Returns 200: { token, admin: { id, name, email } }
+Returns 200: { token, admin: { id, name, email, isPrivacyOfficer } }
 ```
 
 ### Endpoints (Bearer admin token)
 
 | Method and path | Purpose |
 |---|---|
-| PATCH /admin/schools/{schoolId}/settings | Toggle `carryoverCourses`; enable/disable fee and set `payWithinDays` only after school approval. All changes audited. |
-| GET /admin/students?query=&schoolId= | Search by matricule or name. Returns `{ id, matricule, name, hasPhoto, classId, isCoordinator }` (photo via `GET /users/{id}/photo`) |
-| POST /admin/appointments | Send `{ userId, classId, kind: "primary" \| "second" \| "backup", validFrom?, validUntil? }`. Appoints a coordinator. Returns the appointment |
-| POST /admin/appointments/{appointmentId}/revoke | Revoke. Server rejects sessions started after the revoke |
-| GET /admin/coordinators?schoolId=&classId= | Coordinators by class with appointment dates |
-| POST /admin/users/{userId}/reset-pin | Returns `{ temporaryPin, expiresAt }`. Also releases the phone |
-| GET /admin/reports/not-me?status= | "This is not me" reports |
-| POST /admin/reports/not-me/{reportId}/resolve | Send `{ action: "reset_account" \| "dismiss", note }` |
-| GET /admin/account-deletion-requests?status= | Review in-app and web deletion requests |
-| POST /admin/account-deletion-requests/{requestId}/complete | Complete verified request, retaining only data covered by disclosed policy/legal hold |
-| GET /admin/audit-log?cursor=&type= | Appointments, revocations, PIN resets, manual marks, wallet releases |
+| GET /admin/students?query=&schoolId= (Built) | Search by matricule or name. Returns `{ id, matricule, name, hasPhoto, classId, isCoordinator }`; photo via `GET /users/{userId}/photo`. |
+| POST /admin/appointments (Built for primary/second) | Send `{ userId, classId, kind: "primary" \| "second" \| "backup", validFrom?, validUntil? }`. Primary and second use active database slots 1 and 2. Backup returns `PHASE_NOT_READY` until Phase 6 session records support one-session validity. |
+| POST /admin/appointments/{appointmentId}/revoke (Built) | Revoke and retain history. Session authorization checks appointment time. |
+| GET /admin/coordinators?schoolId=&classId= (Built) | Appointment history by class with dates and revocation status. |
+| POST /admin/users/{userId}/reset-pin (Built) | Returns `{ temporaryPin, expiresAt }`. Expires 30 minutes after issue, invalidates tokens, releases the bound device, and requires a replacement PIN. The PIN is shown once and never logged. |
+| GET /admin/reports/not-me?status= (Built) | Review “This is not me” reports. |
+| POST /admin/reports/not-me/{reportId}/resolve (Built) | Send `{ action: "reset_account" \| "dismiss", note }`. Reset issues the same one-time temporary PIN. Report PII is scrubbed after resolution. |
+| GET /admin/account-deletion-requests?status= (Built) | Review in-app and web deletion requests, due within 30 days. |
+| POST /admin/account-deletion-requests/{requestId}/complete (Built, guarded) | Send `{ identityVerified: true, userNotified: bool, notificationProhibitedByLaw: bool }`. Exactly one notification field is true. Returns `DELETION_BLOCKED` while attendance retention storage is unavailable, or while wallet/payment records cannot be retained safely. Coordinator handover and all-data legal-hold blockers also apply. |
+| POST /admin/legal-holds (Built, privacy officer only) | Send `{ userId, reason, authority, coveredData: [...], reviewAt? }`. Review is due within 90 days. |
+| GET /admin/legal-holds?userId=&status= (Built, privacy officer only) | List active, overdue-review, or released holds. |
+| POST /admin/legal-holds/{holdId}/release (Built, privacy officer only) | Release the hold, erase held snapshots, and make overdue requests eligible for admin retry. The privacy officer must review and retry the pending deletion request. |
+| GET /admin/legal-holds/{holdId}/data (Built, privacy officer only) | Read restricted snapshots captured under the hold. |
+| GET /admin/audit-log?cursor=&type= (Built) | Cursor-paged audit records including appointments, revocations, PIN resets and admin actions. |
+| GET /users/{userId}/photo (Built, admin) | Return a student's private photo to an authenticated admin. |
+
+Pilot retention rules: complete within 30 days after identity confirmation; retain attendance with name/matricule/course/date/status for 12 months after the academic year ends; payment and wallet accounting for 10 years; security/audit logs for 12 months; deletion request ID/dates/outcome for 3 years. Delete or irreversibly anonymise other profile data, phone, PIN hashes, sessions/tokens, devices/push identifiers, analytics IDs and personal Note Hub data. Backups expire within 35 days and deletions must be replayed after restore. The daily `npm run retention:expire` job expires database records; backup expiry/replay remains an infrastructure responsibility. Policy v0.1 is pilot-only and requires review before launch. Attendance and payment/wallet record models are not in this schema, so completion remains blocked until retention integration exists.
+| PATCH /admin/schools/{schoolId}/settings (Target) | Toggle `carryoverCourses`; enable/disable fee and set `payWithinDays` only after school approval. All changes audited. |
 | GET /admin/notehub/reports | Reported notes |
 | POST /admin/notehub/notes/{noteId}/remove | Removes a note |
 | POST /admin/wallet/locks/{lockId}/release | Early release after the student visits the EZY office. Audited |
