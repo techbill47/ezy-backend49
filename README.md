@@ -27,4 +27,12 @@ The API shell does not add routes outside `API-CONTRACT.md`. Use numbered migrat
 
 Phase 4 uses migration `002_accounts.sql` and leaves operational school/semester records untouched. Set `ROLE_GRANT_PRIVATE_KEY` to the server's Ed25519 PEM and `ROLE_GRANT_KEY_ID` to its client-published key identifier before coordinator grants can be issued. Keep the private key outside source control. Optional photos are handled through the `configurePhotoStorage(adapter)` interface exported by `src/app.js`; provide private `put(key, buffer, contentType)` and `get(key)` operations from the deployment integration. No storage provider is selected by this repository. Until the adapter is installed, photo endpoints return `INTERNAL`.
 
+## Admin account setup
+
+Migration `003_admin_operations.sql` creates admin credential/session storage and appointment slots without seeding admin accounts. Create an initial admin with `npm run admin:create` after setting `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_NAME`, and `ADMIN_BOOTSTRAP_PASSWORD` only in the current process environment. Use a password of at least 12 characters. The script stores a salted scrypt hash and prints only the account email and ID; do not place the bootstrap password in source control or commit it in `.env`.
+
+`npm run retention:expire` removes expired database audit, resolved-report, and completed-deletion records only when `RETENTION_POLICY_APPROVED=true` is explicitly set. Do not set it or schedule the job on real data while the deletion policy is draft. If the policy is approved later, schedule expiry and separately configure backup expiry and deletion replay. Account-deletion completion remains disabled; attendance and payment/wallet retention storage is also incomplete.
+
+The database integration suite is `npm run test:db`. It requires `EZY_TEST_ADMIN_DATABASE_URL` for a dedicated local PostgreSQL test server on loopback with permission to create databases. The runner creates a randomly named empty database, applies the migrations, runs the tests, and drops that database. It refuses remote hosts and never reads `DATABASE_URL` or `.env` as its database source.
+
 Read `AGENTS.md`, `AGENTS-backend.md`, and the specs before implementation work.

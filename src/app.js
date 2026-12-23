@@ -4,6 +4,7 @@ import { createHash, createPrivateKey } from 'node:crypto';
 import { pool } from './db/pool.js';
 import { env } from './config/env.js';
 import { AccountError, createAccountService } from './services/accounts.js';
+import { createAdminService } from './services/admin.js';
 
 export const app = express();
 
@@ -14,6 +15,7 @@ const rolePrivateKey = env.ROLE_GRANT_PRIVATE_KEY
   ? createPrivateKey(env.ROLE_GRANT_PRIVATE_KEY.replaceAll('\\n', '\n'))
   : null;
 const accounts = createAccountService({ db: pool, privateKey: rolePrivateKey, keyId: env.ROLE_GRANT_KEY_ID });
+const admins = createAdminService({ db: pool, getUserPhoto: accounts.getUserPhoto, deleteUserPhotoKey: accounts.deleteUserPhotoKey, temporaryPinTtlMinutes: 30, deletionPolicyApproved: false, attendanceRetentionAvailable: false });
 export const configurePhotoStorage = (adapter) => accounts.setPhotoStorage(adapter);
 const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024, files: 1 } });
 function rateLimit(action, limit) {
@@ -34,6 +36,7 @@ function rateLimit(action, limit) {
   };
 }
 const rateLimitLogin = rateLimit('student_login', 100);
+const rateLimitAdminLogin = rateLimit('admin_login', 20);
 const rateLimitPublicAction = rateLimit('public_account_request', 10);
 function sendError(response, error) {
   if (error instanceof AccountError) return response.status(error.status).json({ error: { code: error.code, message: error.message, details: error.details } });
@@ -50,7 +53,15 @@ const authenticated = (handler) => endpoint(async (request) => {
   const user = await accounts.authenticate(token);
   const deviceId = request.get('x-device-id');
   if (!deviceId || deviceId !== user.device_id) throw new AccountError(401, 'UNAUTHORIZED', 'A valid device session is required.');
+  if (user.must_change_pin && !['/api/v1/auth/set-pin','/api/v1/auth/logout'].includes(request.path)) {
+    throw new AccountError(403, 'PIN_CHANGE_REQUIRED', 'Set a new account PIN before using this account.');
+  }
   return handler(request, user);
+});
+const adminAuthenticated = (handler) => endpoint(async (request) => {
+  const token = request.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
+  const admin = await admins.authenticate(token);
+  return handler(request, admin);
 });
 
 app.get('/api/v1/schools', endpoint(async () => accounts.listSchools()));
@@ -82,6 +93,30 @@ app.get('/api/v1/me/photo', async (request, response) => {
   } catch (error) { sendError(response, error); }
 });
 
+app.post('/api/v1/admin/login', rateLimitAdminLogin, endpoint(async (request) => admins.login(request.body)));
+app.get('/api/v1/admin/students', adminAuthenticated(async (request, admin) => admins.searchStudents(admin, request.query)));
+app.post('/api/v1/admin/appointments', adminAuthenticated(async (request, admin) => ({ status: 201, body: await admins.appoint(admin, request.body) })));
+app.post('/api/v1/admin/appointments/:appointmentId/revoke', adminAuthenticated(async (request, admin) => admins.revokeAppointment(admin, request.params.appointmentId)));
+app.get('/api/v1/admin/coordinators', adminAuthenticated(async (request, admin) => admins.listCoordinators(admin, request.query)));
+app.post('/api/v1/admin/users/:userId/reset-pin', adminAuthenticated(async (request, admin) => admins.resetPin(admin, request.params.userId)));
+app.get('/api/v1/admin/reports/not-me', adminAuthenticated(async (request, admin) => admins.listNotMeReports(admin, request.query.status)));
+app.post('/api/v1/admin/reports/not-me/:reportId/resolve', adminAuthenticated(async (request, admin) => admins.resolveNotMeReport(admin, request.params.reportId, request.body)));
+app.get('/api/v1/admin/account-deletion-requests', adminAuthenticated(async (request, admin) => admins.listDeletionRequests(admin, request.query.status)));
+app.post('/api/v1/admin/account-deletion-requests/:requestId/complete', adminAuthenticated(async (request, admin) => admins.completeDeletionRequest(admin, request.params.requestId, request.body)));
+app.post('/api/v1/admin/legal-holds', adminAuthenticated(async (request, admin) => ({status:201,body:await admins.createLegalHold(admin,request.body)})));
+app.get('/api/v1/admin/legal-holds', adminAuthenticated(async (request, admin) => admins.listLegalHolds(admin, request.query)));
+app.post('/api/v1/admin/legal-holds/:holdId/release', adminAuthenticated(async (request, admin) => admins.releaseLegalHold(admin, request.params.holdId)));
+app.get('/api/v1/admin/legal-holds/:holdId/data', adminAuthenticated(async (request, admin) => admins.legalHoldData(admin, request.params.holdId)));
+app.get('/api/v1/admin/audit-log', adminAuthenticated(async (request, admin) => admins.auditLog(admin, request.query)));
+app.get('/api/v1/users/:userId/photo', async (request, response) => {
+  try {
+    const token = request.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
+    const admin = await admins.authenticate(token);
+    const photo = await admins.getPhoto(admin, request.params.userId);
+    response.type('image/jpeg').send(photo);
+  } catch (error) { sendError(response, error); }
+});
+
 app.use((request, response) => {
   response.status(404).json({
     error: {
@@ -96,7 +131,7 @@ app.use((request, response) => {
 function accountsUser(row) {
   return { id: row.id, matricule: row.matricule, name: row.name, phone: row.phone, schoolId: row.school_id,
     departmentId: row.department_id, level: row.level, classId: row.class_id, hasPhoto: Boolean(row.photo_key),
-    isCoordinator: false, locale: 'en', enrolledCourseIds: [] };
+    isCoordinator: false, mustChangePin: Boolean(row.must_change_pin), locale: 'en', enrolledCourseIds: [] };
 }
 
 app.use((error, request, response, next) => {

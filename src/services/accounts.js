@@ -16,25 +16,29 @@ export class AccountError extends Error {
   constructor(status, code, message, details = {}) { super(message); this.status = status; this.code = code; this.details = details; }
 }
 
-export async function hashPin(pin) {
+export async function hashSecret(secret) {
   const salt = randomBytes(16);
-  const derived = await scrypt(pin, salt, 64);
+  const derived = await scrypt(secret, salt, 64);
   return `scrypt$${salt.toString('base64url')}$${derived.toString('base64url')}`;
 }
 
-export async function verifyPin(pin, encoded) {
+export async function verifySecret(secret, encoded) {
   const [scheme, saltText, hashText] = encoded.split('$');
   if (scheme !== 'scrypt' || !saltText || !hashText) return false;
   const expected = Buffer.from(hashText, 'base64url');
-  const actual = await scrypt(pin, Buffer.from(saltText, 'base64url'), expected.length);
+  const actual = await scrypt(secret, Buffer.from(saltText, 'base64url'), expected.length);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
+
+export const hashPin = hashSecret;
+export const verifyPin = verifySecret;
 
 const tokenHash = (token) => createHash('sha256').update(token).digest();
 const safeUser = (row) => ({
   id: row.id, matricule: row.matricule, name: row.name, phone: row.phone,
   schoolId: row.school_id, departmentId: row.department_id, level: row.level,
   classId: row.class_id, hasPhoto: Boolean(row.photo_key), isCoordinator: Boolean(row.is_coordinator),
+  mustChangePin: Boolean(row.must_change_pin),
   locale: 'en', enrolledCourseIds: [],
 });
 
@@ -145,7 +149,9 @@ export function createAccountService({ db, privateKey, keyId = 'primary', photoS
       if (result.rows.length !== 1) throw new AccountError(401, 'UNAUTHORIZED', 'Matricule or PIN is incorrect.');
       const user = result.rows[0];
       if (user.locked_until && new Date(user.locked_until) > now()) throw new AccountError(423, 'ACCOUNT_LOCKED', 'Account is temporarily locked.', { retryAfterSeconds: Math.ceil((new Date(user.locked_until) - now()) / 1000) });
-      if (!(await verifyPin(data.pin, user.pin_hash))) {
+      const permanentPinValid = Boolean(!user.must_change_pin && await verifyPin(data.pin, user.pin_hash));
+      const temporaryPinValid = Boolean(user.must_change_pin && !user.temporary_pin_used_at && user.temporary_pin_hash && user.temporary_pin_expires_at && new Date(user.temporary_pin_expires_at) > now() && await verifyPin(data.pin, user.temporary_pin_hash));
+      if (!permanentPinValid && !temporaryPinValid) {
         const attempts = user.failed_pin_attempts + 1;
         let lockedUntil = null; let locks = user.lockout_count;
         if (attempts >= 5) { locks += 1; lockedUntil = new Date(now().getTime() + 15 * 60000 * 2 ** (locks - 1)); }
@@ -157,10 +163,16 @@ export function createAccountService({ db, privateKey, keyId = 'primary', photoS
       if (user.device_id && user.device_id !== data.deviceId) throw new AccountError(409, 'DEVICE_NOT_ALLOWED', 'This account is bound to another phone. A PIN reset is required.');
       await client.query('UPDATE users SET failed_pin_attempts=0,locked_until=NULL WHERE id=$1', [user.id]);
       if (!user.device_id) await client.query('INSERT INTO auth_devices(user_id,device_id) VALUES($1,$2)', [user.id, data.deviceId]);
+      if (temporaryPinValid) await client.query('UPDATE users SET temporary_pin_used_at=$2 WHERE id=$1', [user.id,now()]);
       const token = await issueToken(user.id, user.token_version, client);
       await client.query('COMMIT');
       committed = true;
-      return { token, ...await bundle(user) };
+      const accountBundle = await bundle(user);
+      if (temporaryPinValid) {
+        accountBundle.roleGrant = null;
+        accountBundle.user.mustChangePin = true;
+      }
+      return { token, ...accountBundle };
     } catch (error) { if (!committed) await client.query('ROLLBACK'); throw error; } finally { client.release(); }
   }
 
@@ -181,14 +193,26 @@ export function createAccountService({ db, privateKey, keyId = 'primary', photoS
   }
 
   async function setPin(user, input) {
-    const parsed = z.object({ currentPin: pinSchema, newPin: pinSchema }).strict().safeParse(input);
+    const parsed = z.union([
+      z.object({ currentPin: pinSchema, newPin: pinSchema }).strict(),
+      z.object({ temporaryPin: pinSchema, newPin: pinSchema }).strict(),
+    ]).safeParse(input);
     if (!parsed.success) throw new AccountError(400, 'VALIDATION_FAILED', 'PIN details are invalid.', { fields: parsed.error.issues.map((i) => i.path.join('.')) });
     const client = await db.connect();
     try {
       await client.query('BEGIN');
-      const current = await client.query('SELECT pin_hash FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE', [user.id]);
-      if (!current.rows.length || !(await verifyPin(parsed.data.currentPin, current.rows[0].pin_hash))) throw new AccountError(401, 'UNAUTHORIZED', 'Current PIN is incorrect.');
-      await client.query('UPDATE users SET pin_hash=$2,token_version=token_version+1,updated_at=$3 WHERE id=$1', [user.id, await hashPin(parsed.data.newPin), now()]);
+      const current = await client.query('SELECT pin_hash,temporary_pin_hash,temporary_pin_expires_at,must_change_pin FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE', [user.id]);
+      const account=current.rows[0];
+      if (!account) throw new AccountError(401, 'UNAUTHORIZED', 'Current PIN is incorrect.');
+      if ('temporaryPin' in parsed.data) {
+        if (!account.must_change_pin || !account.temporary_pin_hash || !account.temporary_pin_expires_at || new Date(account.temporary_pin_expires_at) <= now() || !(await verifyPin(parsed.data.temporaryPin,account.temporary_pin_hash))) {
+          throw new AccountError(401,'UNAUTHORIZED','Temporary PIN is invalid or expired.');
+        }
+      } else if (account.must_change_pin || !(await verifyPin(parsed.data.currentPin, account.pin_hash))) {
+        throw new AccountError(401, 'UNAUTHORIZED', 'Current PIN is incorrect.');
+      }
+      await client.query(`UPDATE users SET pin_hash=$2,temporary_pin_hash=NULL,temporary_pin_expires_at=NULL,temporary_pin_used_at=NULL,must_change_pin=false,
+        token_version=token_version+1,updated_at=$3 WHERE id=$1`, [user.id, await hashPin(parsed.data.newPin), now()]);
       await client.query('DELETE FROM auth_sessions WHERE user_id=$1', [user.id]);
       await client.query("INSERT INTO audit_log(actor_user_id,actor_role,action,target_type,target_id,school_id) VALUES($1,'student','account.pin_change','user',$1,$2)", [user.id, user.school_id]);
       await client.query('COMMIT');
@@ -223,7 +247,7 @@ export function createAccountService({ db, privateKey, keyId = 'primary', photoS
   async function requestDeletion(user, input) {
     const parsed = z.object({ acknowledgeQueuedCheckinsLoss: z.boolean() }).strict().safeParse(input);
     if (!parsed.success) throw new AccountError(400,'VALIDATION_FAILED','Deletion request is invalid.',{ fields: parsed.error.issues.map((i)=>i.path.join('.')) });
-    const result = await db.query("INSERT INTO account_deletion_requests(user_id,school_id,source,acknowledge_queued_checkins_loss) VALUES($1,$2,'app',$3) RETURNING id,scheduled_for", [user.id,user.school_id,parsed.data.acknowledgeQueuedCheckinsLoss]);
+    const result = await db.query("INSERT INTO account_deletion_requests(user_id,school_id,source,acknowledge_queued_checkins_loss,scheduled_for) VALUES($1,$2,'app',$3,now()+interval '30 days') RETURNING id,scheduled_for", [user.id,user.school_id,parsed.data.acknowledgeQueuedCheckinsLoss]);
     return { requestId:result.rows[0].id,status:'pending',scheduledFor:result.rows[0].scheduled_for };
   }
 
@@ -266,5 +290,17 @@ export function createAccountService({ db, privateKey, keyId = 'primary', photoS
     return storage.get(user.photo_key);
   }
 
-  return { listSchools, registrationOptions, register, login, authenticate, refresh, logout, setPin, progress, requestDeletion, cancelDeletion, publicDeletion, reportNotMe, savePhoto, getPhoto, bundle, setPhotoStorage: (adapter) => { storage = adapter; } };
+  async function getUserPhoto(userId) {
+    if (!storage?.get) throw new AccountError(503,'INTERNAL','Photo storage is not configured.');
+    const result=await db.query('SELECT photo_key FROM users WHERE id=$1 AND deleted_at IS NULL',[userId]);
+    if(!result.rows[0]?.photo_key) throw new AccountError(404,'NOT_FOUND','Photo was not found.');
+    return storage.get(result.rows[0].photo_key);
+  }
+
+  async function deleteUserPhotoKey(photoKey) {
+    if (!storage?.delete) throw new AccountError(503,'INTERNAL','Photo storage deletion is not configured.');
+    return storage.delete(photoKey);
+  }
+
+  return { listSchools, registrationOptions, register, login, authenticate, refresh, logout, setPin, progress, requestDeletion, cancelDeletion, publicDeletion, reportNotMe, savePhoto, getPhoto, getUserPhoto, deleteUserPhotoKey, bundle, setPhotoStorage: (adapter) => { storage = adapter; } };
 }
