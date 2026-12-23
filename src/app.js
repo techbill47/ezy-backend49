@@ -15,7 +15,7 @@ const rolePrivateKey = env.ROLE_GRANT_PRIVATE_KEY
   ? createPrivateKey(env.ROLE_GRANT_PRIVATE_KEY.replaceAll('\\n', '\n'))
   : null;
 const accounts = createAccountService({ db: pool, privateKey: rolePrivateKey, keyId: env.ROLE_GRANT_KEY_ID });
-const admins = createAdminService({ db: pool, getUserPhoto: accounts.getUserPhoto, deleteUserPhotoKey: accounts.deleteUserPhotoKey, temporaryPinTtlMinutes: 30 });
+const admins = createAdminService({ db: pool, getUserPhoto: accounts.getUserPhoto, deleteUserPhotoKey: accounts.deleteUserPhotoKey, temporaryPinTtlMinutes: 30, deletionPolicyApproved: false, attendanceRetentionAvailable: false });
 export const configurePhotoStorage = (adapter) => accounts.setPhotoStorage(adapter);
 const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024, files: 1 } });
 function rateLimit(action, limit) {

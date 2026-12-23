@@ -6,7 +6,7 @@ const uuid = z.string().uuid();
 const tokenHash = (token) => createHash('sha256').update(token).digest();
 const dateTime = z.string().datetime({ offset: true });
 
-export function createAdminService({ db, getUserPhoto, deleteUserPhotoKey, now = () => new Date(), temporaryPinTtlMinutes = 30 }) {
+export function createAdminService({ db, getUserPhoto, deleteUserPhotoKey, now = () => new Date(), temporaryPinTtlMinutes = 30, deletionPolicyApproved = false, attendanceRetentionAvailable = false }) {
   async function writeAudit(client, admin, action, targetType, targetId, schoolId, metadata = {}) {
     await client.query(`INSERT INTO audit_log(actor_user_id,actor_role,action,target_type,target_id,school_id,metadata)
       VALUES($1,'admin',$2,$3,$4,$5,$6::jsonb)`, [admin.id, action, targetType, targetId, schoolId ?? null, JSON.stringify(metadata)]);
@@ -242,8 +242,8 @@ export function createAdminService({ db, getUserPhoto, deleteUserPhotoKey, now =
         const settingsResult=await client.query('SELECT settings FROM school_settings WHERE school_id=$1',[user.school_id]);
         const settings=settingsResult.rows[0]?.settings??{};
         const blockers=[];
-        // Attendance is a policy-retained record, but Phase 2/6 has not added its storage model yet.
-        blockers.push('attendance_retention_storage_not_available');
+        if (!deletionPolicyApproved) blockers.push('deletion_policy_pending_approval');
+        if (!attendanceRetentionAvailable) blockers.push('attendance_retention_storage_not_available');
         if(settings.wallet===true||settings.fee?.enabled===true) blockers.push('payment_or_wallet_records_cannot_be_checked_before_their_phase');
         const appointments=await client.query(`SELECT a.id,a.class_id FROM coordinator_appointments a JOIN semesters s ON s.id=a.semester_id
           WHERE a.user_id=$1 AND a.kind='permanent' AND a.revoked_at IS NULL AND a.valid_from<=$2
@@ -269,7 +269,13 @@ export function createAdminService({ db, getUserPhoto, deleteUserPhotoKey, now =
               VALUES($1,'photo',$2::jsonb) ON CONFLICT(hold_id,category) DO NOTHING`,[hold.id,JSON.stringify({photoKey:user.photo_key})]);
           }
         }
-        const requestHolds=activeHolds.filter((hold)=>hold.covered_data.includes('deletion_request'));
+        for(const hold of activeHolds.filter((item)=>item.covered_data.includes('all')||item.covered_data.includes('security_audit'))){
+          const reports=await client.query(`SELECT id,school_id,matricule,name,phone,message,status,created_at,resolved_at,resolved_by,resolution_note
+            FROM not_me_reports WHERE school_id=$1 AND upper(matricule)=upper($2)`,[user.school_id,user.matricule]);
+          if(reports.rows.length) await client.query(`INSERT INTO account_legal_hold_records(hold_id,category,payload)
+            VALUES($1,'not_me_reports',$2::jsonb) ON CONFLICT(hold_id,category) DO NOTHING`,[hold.id,JSON.stringify({reports:reports.rows})]);
+        }
+        const requestHolds=activeHolds.filter((hold)=>hold.covered_data.includes('deletion_request')||hold.covered_data.includes('all'));
         for(const hold of requestHolds) await client.query(`INSERT INTO account_legal_hold_records(hold_id,category,payload)
           VALUES($1,'deletion_request',$2::jsonb) ON CONFLICT(hold_id,category) DO NOTHING`,[hold.id,JSON.stringify({requestId:deletion.id,source:deletion.source,createdAt:deletion.created_at,dueAt:deletion.due_at,status:deletion.status})]);
         await client.query('UPDATE coordinator_appointments SET revoked_at=$2 WHERE user_id=$1 AND revoked_at IS NULL',[user.id,now()]);
@@ -283,11 +289,11 @@ export function createAdminService({ db, getUserPhoto, deleteUserPhotoKey, now =
         await client.query('DELETE FROM auth_sessions WHERE user_id=$1',[user.id]);
         await client.query('DELETE FROM auth_devices WHERE user_id=$1',[user.id]);
         await client.query('UPDATE not_me_reports SET matricule=NULL,name=NULL,phone=NULL,message=NULL WHERE school_id=$1 AND upper(matricule)=upper($2)',[user.school_id,user.matricule]);
-        await writeAudit(client,admin,'account.deletion.complete','user',user.id,user.school_id,{policy:'EZY Pilot Data Deletion Policy v0.1'});
+        await writeAudit(client,admin,'account.deletion.complete','user',user.id,user.school_id,{policyVersion:'pilot-v0.1'});
       }
       await client.query(`UPDATE account_deletion_requests SET user_id=NULL,school_id=NULL,matricule=NULL,registered_phone=NULL,message=NULL,
         status='completed',identity_verified_at=$2,verified_by=$3,user_notified=$4,notification_prohibited_by_law=$5,
-        handled_by=$3,completed_at=$2,retention_expires_at=$2+interval '3 years',resolution_note='completed under pilot policy v0.1'
+        handled_by=$3,completed_at=$2,retention_expires_at=$2::timestamptz+interval '3 years',resolution_note='completed after deletion checks'
         WHERE id=$1`,[requestId,now(),admin.id,parsed.data.userNotified,parsed.data.notificationProhibitedByLaw]);
       await writeAudit(client,admin,'account.deletion.request_complete','account_deletion_request',requestId,null,{userNotified:parsed.data.userNotified,notificationProhibitedByLaw:parsed.data.notificationProhibitedByLaw});
       await client.query('COMMIT');
