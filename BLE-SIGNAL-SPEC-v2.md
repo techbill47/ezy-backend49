@@ -30,7 +30,7 @@ Text form: 32 hex characters, or a UUID string split 8-4-4-4-12.
 | Item | Decision |
 |---|---|
 | Slot length | 120 seconds, fixed for version 02. |
-| Course filter | First 3 bytes of the server-generated random 7-byte course code. Refuse course creation if any course in the school has that filter. |
+| Course filter | First 3 bytes of the server-generated random 7-byte BLE signal code, separate from the official Form B course code. Refuse course creation if any course in the school has that filter. |
 | Check value | First 4 bytes of HMAC-SHA256 over `version (1 byte) + session (4 bytes, big-endian) + slot (2 bytes, big-endian) + filter (3 bytes)`, keyed by the session secret. |
 | Secret | 32 cryptographically random bytes, lowercase hex in API JSON, kept in Keystore/Keychain, uploaded once with the session. Students never receive it. |
 | Session number | Random uint32. The phone checks local history before use; server rejects conflicting reuse for the same course. Reuse in another course is allowed. |

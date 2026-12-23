@@ -41,8 +41,10 @@ Full-app draft v0.4, Dec 10 2026. Replaces v0.3. Covers every area in PRODUCT-SP
 | NOT_FOUND | 404 | |
 | MATRICULE_TAKEN | 409 | Matricule already registered. App offers "This is not me" |
 | DEVICE_NOT_ALLOWED | 409 | Account is bound to another phone. Needs a PIN reset |
-| COURSE_EXISTS | 409 | Same code already in this class |
+| COURSE_EXISTS | 409 | Official Form B code already exists for this school, department, level, and semester |
 | COURSE_FILTER_COLLISION | 409 | Server could not give the course a unique filter, retry |
+| SEMESTER_UNAVAILABLE | 409 | No current configured semester exists for carryover enrollment |
+| SEMESTER_AMBIGUOUS | 409 | More than one active coordinator appointment matches the class and semester |
 | SESSION_NUMBER_CONFLICT | 409 | Session number already used for this course with different data |
 | SESSION_REJECTED | 422 | Session upload failed validation or coordinator appointment check; none of its signal marks are accepted |
 | IDEMPOTENCY_CONFLICT | 409 | Idempotency key was reused with a different request body |
@@ -104,7 +106,7 @@ RoleGrant: {
 // at least one supported release. validUntil = semester end + 14 calendar days.
 
 Course: {
-  id, classId, name, code, credits, lecturers: [string],
+  id, classId, semesterId, name, code, credits, lecturers: [string],
   filter: string,                                           // 3 bytes, 6 hex chars, not secret
   createdBy
 }
@@ -171,7 +173,7 @@ Returns 200: {
   filters: [string]
 }
 ```
-At Phase 4, courses and filters are empty until Phase 6 adds course models. The Settings Refresh icon and login both use this bundle. Refresh rotates the access token and renews the signed role grant from current coordinator appointment and semester records. Grants are Ed25519 signatures over canonical UTF-8 JSON. Coordinator signing requires `ROLE_GRANT_PRIVATE_KEY` and `ROLE_GRANT_KEY_ID`; deployment must distribute matching public keys to supported clients. All authenticated requests require matching `X-Device-Id` and bearer token values tied to the same active device. After a role change the Switch icon appears once the phone refreshes.
+The login and refresh bundle now includes own-class courses and opted-in carryover courses plus their BLE filters. Refresh rotates the access token and renews the signed role grant from current coordinator appointment and semester records. Grants are Ed25519 signatures over canonical UTF-8 JSON. Coordinator signing requires `ROLE_GRANT_PRIVATE_KEY` and `ROLE_GRANT_KEY_ID`; deployment must distribute matching public keys to supported clients. All authenticated requests require matching `X-Device-Id` and bearer token values tied to the same active device. After a role change the Switch icon appears once the phone refreshes.
 
 ### POST /auth/set-pin (Built: current-PIN change only)
 ```
@@ -226,37 +228,37 @@ Someone took the real student's matricule. The report goes to the admin.
 
 ## 5. Courses and class (coordinator)
 
-### GET /courses (Target)
-Courses of the caller's class (student or coordinator view). Returns `[Course]`.
+### GET /courses (Built)
+Courses for the caller's class in the school's current configured semester (student or coordinator view). Returns `[Course]`.
 
-### GET /me/course-catalog (Target, Carryovers)
+### GET /me/course-catalog (Built, Carryovers)
 When `schoolSettings.carryoverCourses` is on, returns courses in the caller's department whose class level is below the caller's current level, plus their own class courses. Own-class courses are identified separately; lower-level choices are sorted by level then course name. When off, return `FEATURE_OFF`.
 ```
-Returns 200: { courses: [{ courseId, classId, className, level, name, code, credits, filter,
-                           enrolled: bool }] }
+Returns 200: { courses: [{ courseId, classId, semesterId, className, level, name, code, credits, lecturers, filter,
+                           ownClass: bool, enrolled: bool }] }
 ```
 
-### POST /me/course-enrollments (Target, Carryovers)
+### POST /me/course-enrollments (Built, Carryovers)
 Send `{ courseId }`. Enrollment is limited to a lower-level course in the caller's own department while the school flag is on. Returns `{ courseId, enrolled: true }`. Same-class courses are already included and cannot be removed. Duplicate enrollment is idempotent.
 
-### DELETE /me/course-enrollments/{courseId} (Target, Carryovers)
+### DELETE /me/course-enrollments/{courseId} (Built, Carryovers)
 Removes the caller's carryover enrollment. Returns `{ courseId, enrolled: false }`. Historical attendance is retained; course filter is removed from the next local refresh.
 
-### POST /courses (Coordinator, Target)
+### POST /courses (Coordinator, Built)
 ```
 Send: { name, code, credits, lecturers: [string] }
 Returns 201: Course
-Errors: COURSE_EXISTS, COURSE_FILTER_COLLISION, FORBIDDEN
+Errors: COURSE_EXISTS, COURSE_FILTER_COLLISION, FORBIDDEN, SEMESTER_UNAVAILABLE, SEMESTER_AMBIGUOUS
 ```
-The server makes a random 7-byte course code (14 uppercase hex chars) and derives the filter from its first 3 bytes. Refuses a filter that collides with another course in the same school. Needs internet. Joint courses: each coordinator creates a copy for their own class. `whoCreatesCourses` can be set to `lecturer` per school (Reserved).
+`code` is the official department Form B code. The server trims leading/trailing spaces, stores it in uppercase, and enforces uniqueness for school, department, level, and semester. The client does not submit `semesterId`: each permanent coordinator appointment is tied to one semester, which supplies the course semester. Course creation requires exactly one active appointment for the caller's class whose validity covers the current time. No matching active appointment returns `FORBIDDEN`; multiple matching appointments return `SEMESTER_AMBIGUOUS`. The server separately generates a random 7-byte signal code for BLE and derives the 3-byte filter from its first 3 bytes. Signal filters must remain unique across the school. Joint courses: each coordinator creates a copy for their own class. `whoCreatesCourses` can be set to `lecturer` per school (Reserved).
 
-### PATCH /courses/{courseId} (Coordinator, Target)
-Send any of `{ name, credits, lecturers }`. Code is not editable. Returns `Course`.
+### PATCH /courses/{courseId} (Coordinator, Built)
+Send any of `{ name, credits, lecturers }`. Code and semester are not editable. Requires the caller to have an active coordinator appointment for the course class and semester. Returns `Course`.
 
 ### GET /class/members?query= (Coordinator, Target)
 Returns `[ClassMember]`, sorted by name. Used for appointments and PIN resets.
 
-### GET /courses/{courseId}/members (Coordinator, Target)
+### GET /courses/{courseId}/members (Coordinator, Built)
 Returns the enrolled roster for this course, including carryover students, sorted by name. Used for manual attendance and course reports.
 
 ### POST /class/members/{userId}/reset-pin (Coordinator, Target)

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual, sign } from 'node:crypto';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import { createCourseService } from './courses.js';
 
 const scrypt = promisify(scryptCallback);
 const idSchema = z.string().uuid();
@@ -44,6 +45,7 @@ const safeUser = (row) => ({
 
 export function createAccountService({ db, privateKey, keyId = 'primary', photoStorage = null, now = () => new Date() }) {
   let storage = photoStorage;
+  const courses = createCourseService({ db, now });
   async function settingsFor(schoolId, client = db) {
     const result = await client.query('SELECT settings FROM school_settings WHERE school_id = $1', [schoolId]);
     return result.rows[0]?.settings ?? {};
@@ -95,7 +97,8 @@ export function createAccountService({ db, privateKey, keyId = 'primary', photoS
 
   async function bundle(user, client = db) {
     const [schoolSettings, grant] = await Promise.all([settingsFor(user.school_id, client), roleGrant(user.id, user.school_id, user.class_id, client)]);
-    return { user: safeUser({ ...user, is_coordinator: Boolean(grant) }), roleGrant: grant, schoolSettings, class: user.class_id ? { id: user.class_id, schoolId: user.school_id, departmentId: user.department_id, level: user.level } : null, courses: [], filters: [] };
+    const courseBundle=await courses.bundle(user,client);
+    return { user: { ...safeUser({ ...user, is_coordinator: Boolean(grant) }), enrolledCourseIds:courseBundle.enrolledCourseIds }, roleGrant: grant, schoolSettings, class: user.class_id ? { id: user.class_id, schoolId: user.school_id, departmentId: user.department_id, level: user.level } : null, courses: courseBundle.courses, filters: courseBundle.filters };
   }
 
   async function register(input) {
@@ -302,5 +305,5 @@ export function createAccountService({ db, privateKey, keyId = 'primary', photoS
     return storage.delete(photoKey);
   }
 
-  return { listSchools, registrationOptions, register, login, authenticate, refresh, logout, setPin, progress, requestDeletion, cancelDeletion, publicDeletion, reportNotMe, savePhoto, getPhoto, getUserPhoto, deleteUserPhotoKey, bundle, setPhotoStorage: (adapter) => { storage = adapter; } };
+  return { listSchools, registrationOptions, register, login, authenticate, refresh, logout, setPin, progress, requestDeletion, cancelDeletion, publicDeletion, reportNotMe, savePhoto, getPhoto, getUserPhoto, deleteUserPhotoKey, bundle, courses, setPhotoStorage: (adapter) => { storage = adapter; } };
 }

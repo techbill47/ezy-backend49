@@ -6,6 +6,8 @@ import { spawnSync } from 'node:child_process';
 import pg from 'pg';
 import { hashSecret, verifySecret } from '../src/services/accounts.js';
 import { createAdminService } from '../src/services/admin.js';
+import { createCourseService } from '../src/services/courses.js';
+import { createAccountService } from '../src/services/accounts.js';
 import { expireRetainedData } from '../src/services/retention.js';
 
 const adminId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -142,6 +144,8 @@ disposableTest('admin HTTP endpoints reject requests without a bearer token',asy
     ['GET','/api/v1/admin/coordinators'],['POST',`/api/v1/admin/users/${randomUUID()}/reset-pin`],
     ['GET','/api/v1/admin/reports/not-me'],['POST',`/api/v1/admin/reports/not-me/${randomUUID()}/resolve`],
     ['GET','/api/v1/admin/account-deletion-requests'],['POST',`/api/v1/admin/account-deletion-requests/${randomUUID()}/complete`],
+    ['GET','/api/v1/courses'],['GET','/api/v1/me/course-catalog'],['POST','/api/v1/me/course-enrollments'],
+    ['DELETE',`/api/v1/me/course-enrollments/${randomUUID()}`],['POST','/api/v1/courses'],['PATCH',`/api/v1/courses/${randomUUID()}`],['GET',`/api/v1/courses/${randomUUID()}/members`],
     ['POST','/api/v1/admin/legal-holds'],['GET','/api/v1/admin/legal-holds'],
     ['POST',`/api/v1/admin/legal-holds/${randomUUID()}/release`],['GET',`/api/v1/admin/legal-holds/${randomUUID()}/data`],
     ['GET','/api/v1/admin/audit-log'],['GET',`/api/v1/users/${randomUUID()}/photo`],
@@ -280,4 +284,97 @@ disposableTest('retention expiry preserves legal-hold and unexpired rows and rem
   assert.ok(requests.includes(heldRequest.id));assert.ok(requests.includes(futureRequest.id));assert.ok(!requests.includes(freeRequest.id));
   const reports=(await testPool.query('SELECT id FROM not_me_reports WHERE id=ANY($1::uuid[])',[[heldReport.id,freeReport.id,futureReport.id]])).rows.map((row)=>row.id);
   assert.ok(reports.includes(heldReport.id));assert.ok(reports.includes(futureReport.id));assert.ok(!reports.includes(freeReport.id));
+});
+
+disposableTest('course creation saves official Form B code uppercase and keeps BLE signal code separate',async()=>{
+  const fixture=await makeStudent();
+  const appointment=(await testPool.query(`INSERT INTO coordinator_appointments(user_id,school_id,class_id,semester_id,kind,valid_from,appointed_by,coordinator_slot)
+    VALUES($1,$2,$3,$4,'permanent',now()-interval '1 hour',$1,1) RETURNING id`,[fixture.userId,fixture.schoolId,fixture.classId,fixture.semesterId])).rows[0];
+  const service=createCourseService({db:testPool,makeSignalCode:()=> 'A1B2C3D4E5F607'});
+  const created=await service.create({id:fixture.userId,class_id:fixture.classId,school_id:fixture.schoolId},{name:' Calculus ',code:' math 101 ',credits:3,lecturers:[' Lecturer A ']});
+  assert.equal(created.name,'Calculus');
+  assert.equal(created.code,'MATH 101');
+  assert.equal(created.semesterId,fixture.semesterId);
+  assert.equal(created.filter,'A1B2C3');
+  assert.notEqual(created.code,created.filter);
+  assert.equal((await testPool.query('SELECT count(*)::int AS n FROM audit_log WHERE action=$1 AND target_id=$2',['course.create',created.id])).rows[0].n,1);
+  await assert.rejects(service.create({id:fixture.userId,class_id:fixture.classId,school_id:fixture.schoolId},{name:'Other copy',code:'MATH 101',credits:3,lecturers:['Lecturer A']}),(error)=>error.code==='COURSE_EXISTS');
+  assert.ok(appointment.id);
+  const accountService=createAccountService({db:testPool});
+  const bundle=await accountService.courses.bundle({id:fixture.userId,school_id:fixture.schoolId,department_id:fixture.departmentId,level:'L100',class_id:fixture.classId});
+  assert.equal(bundle.courses[0].id,created.id);
+  assert.deepEqual(bundle.filters,['A1B2C3']);
+});
+
+disposableTest('course creation requires an active appointment and uses its semester despite another overlapping semester',async()=>{
+  const fixture=await makeStudent();
+  const service=createCourseService({db:testPool,makeSignalCode:()=> 'A1B2C3D4E5F607'});
+  const coordinator={id:fixture.userId,class_id:fixture.classId,school_id:fixture.schoolId};
+  await assert.rejects(service.create(coordinator,{name:'Course',code:'C1',credits:1,lecturers:['Teacher']}),(error)=>error.status===403);
+  await testPool.query(`INSERT INTO coordinator_appointments(user_id,school_id,class_id,semester_id,kind,valid_from,appointed_by,coordinator_slot)
+    VALUES($1,$2,$3,$4,'permanent',now()-interval '1 hour',$1,1)`,[fixture.userId,fixture.schoolId,fixture.classId,fixture.semesterId]);
+  await testPool.query(`INSERT INTO semesters(school_id,name,start_date,end_date) VALUES($1,'Overlapping Semester',current_date-1,current_date+20)`,[fixture.schoolId]);
+  const course=await service.create(coordinator,{name:'Course',code:'C1',credits:1,lecturers:['Teacher']});
+  assert.equal(course.semesterId,fixture.semesterId);
+});
+
+disposableTest('courses reject school-wide BLE filter collisions separately from official course codes',async()=>{
+  const fixture=await makeStudent();
+  await testPool.query(`INSERT INTO coordinator_appointments(user_id,school_id,class_id,semester_id,kind,valid_from,appointed_by,coordinator_slot)
+    VALUES($1,$2,$3,$4,'permanent',now()-interval '1 hour',$1,1)`,[fixture.userId,fixture.schoolId,fixture.classId,fixture.semesterId]);
+  const first=await createCourseService({db:testPool,makeSignalCode:()=> 'ABCDEF00000001'}).create({id:fixture.userId,class_id:fixture.classId,school_id:fixture.schoolId},{name:'First',code:'FORM A',credits:1,lecturers:['Teacher']});
+  assert.equal(first.filter,'ABCDEF');
+  await assert.rejects(createCourseService({db:testPool,makeSignalCode:()=> 'ABCDEF00000002'}).create({id:fixture.userId,class_id:fixture.classId,school_id:fixture.schoolId},{name:'Second',code:'FORM B',credits:1,lecturers:['Teacher']}),(error)=>error.code==='COURSE_FILTER_COLLISION');
+});
+
+disposableTest('course update and roster require the active coordinator for that course semester',async()=>{
+  const fixture=await makeStudent();
+  await testPool.query(`INSERT INTO coordinator_appointments(user_id,school_id,class_id,semester_id,kind,valid_from,appointed_by,coordinator_slot)
+    VALUES($1,$2,$3,$4,'permanent',now()-interval '1 hour',$1,1)`,[fixture.userId,fixture.schoolId,fixture.classId,fixture.semesterId]);
+  await testPool.query('UPDATE users SET class_id=$2 WHERE id=$1',[fixture.userId,fixture.classId]);
+  const coordinator={id:fixture.userId,class_id:fixture.classId,school_id:fixture.schoolId};
+  const service=createCourseService({db:testPool,makeSignalCode:()=> 'ABCDEF00000001'});
+  const matchingAppointment=await testPool.query(`SELECT a.id,a.school_id,a.class_id,a.semester_id,c.department_id,c.level
+    FROM coordinator_appointments a JOIN semesters s ON s.id=a.semester_id AND s.school_id=a.school_id
+    JOIN classes c ON c.id=a.class_id AND c.school_id=a.school_id
+    WHERE a.user_id=$1 AND a.class_id=$2 AND a.kind='permanent' AND a.revoked_at IS NULL
+      AND a.valid_from<=$3 AND COALESCE(a.valid_until,(s.end_date+14)::timestamp AT TIME ZONE 'UTC') >= $3
+      AND (s.end_date+14)::timestamp AT TIME ZONE 'UTC' >= $3
+      AND ($4::uuid IS NULL OR a.semester_id=$4)`,[fixture.userId,fixture.classId,new Date(),null]);
+  assert.equal(matchingAppointment.rows.length,1);
+  const course=await service.create(coordinator,{name:'Course',code:'FORM A',credits:1,lecturers:['Teacher']});
+  assert.equal((await service.update(coordinator,course.id,{name:'Updated'})).name,'Updated');
+  assert.deepEqual(await service.members(coordinator,course.id),[{id:fixture.userId,matricule:fixture.matricule,name:'Test Student',hasPhoto:false,isCoordinator:true}]);
+  await testPool.query('UPDATE coordinator_appointments SET revoked_at=now() WHERE user_id=$1',[fixture.userId]);
+  await assert.rejects(service.update(coordinator,course.id,{name:'Denied'}),(error)=>error.status===403);
+  await assert.rejects(service.members(coordinator,course.id),(error)=>error.status===403);
+});
+
+disposableTest('carryover catalog and enrollment are limited to lower levels in own department and current semester',async()=>{
+  const fixture=await makeStudent({settings:{carryoverCourses:true}});
+  await testPool.query(`INSERT INTO school_levels(school_id,level,sort_order) VALUES($1,'L200',2)`,[fixture.schoolId]);
+  const advancedClass=(await testPool.query(`INSERT INTO classes(school_id,department_id,level,name) VALUES($1,$2,'L200','Advanced Class') RETURNING id`,[fixture.schoolId,fixture.departmentId])).rows[0];
+  await testPool.query('UPDATE users SET level=$2,class_id=$3 WHERE id=$1',[fixture.userId,'L200',advancedClass.id]);
+  const coordinator={id:fixture.userId,class_id:advancedClass.id,school_id:fixture.schoolId};
+  await testPool.query(`INSERT INTO coordinator_appointments(user_id,school_id,class_id,semester_id,kind,valid_from,appointed_by,coordinator_slot)
+    VALUES($1,$2,$3,$4,'permanent',now()-interval '1 hour',$1,1)`,[fixture.userId,fixture.schoolId,advancedClass.id,fixture.semesterId]);
+  const service=createCourseService({db:testPool,makeSignalCode:()=> 'AAA11100000001'});
+  const lower=(await testPool.query(`INSERT INTO courses(school_id,class_id,department_id,level,semester_id,name,code,signal_code,filter,credits,lecturers,created_by)
+    VALUES($1,$2,$3,'L100',$4,'Lower Course','C1','AAA11100000001','AAA111',2,ARRAY['Teacher'],$5) RETURNING *`,[fixture.schoolId,fixture.classId,fixture.departmentId,fixture.semesterId,fixture.userId])).rows[0];
+  await testPool.query(`INSERT INTO course_enrollments(user_id,course_id) VALUES($1,$2)`,[fixture.userId,lower.id]);
+  const higher=(await testPool.query(`INSERT INTO courses(school_id,class_id,department_id,level,semester_id,name,code,signal_code,filter,credits,lecturers,created_by)
+    VALUES($1,$2,$3,'L200',$4,'Current','C2','BBB22200000002','BBB222',2,ARRAY['Teacher'],$5) RETURNING id`,[fixture.schoolId,advancedClass.id,fixture.departmentId,fixture.semesterId,fixture.userId])).rows[0];
+  const student={id:fixture.userId,school_id:fixture.schoolId,department_id:fixture.departmentId,level:'L200',class_id:advancedClass.id};
+  const catalog=await service.courseCatalog(student);
+  assert.equal(catalog.courses.length,2);
+  const enrolled=await service.enroll(student,{courseId:lower.id});
+  assert.deepEqual(enrolled,{courseId:lower.id,enrolled:true});
+  assert.deepEqual(await service.bundle(student),{
+    courses:catalog.courses.map(({courseId,classId,semesterId,name,code,credits,lecturers,filter})=>({id:courseId,classId,semesterId,name,code,credits,lecturers,filter,createdBy:fixture.userId})),
+    filters:['AAA111','BBB222'],
+    enrolledCourseIds:[lower.id,higher.id],
+  });
+  await assert.rejects(service.unenroll(student,higher.id),(error)=>error.status===403);
+  await service.unenroll(student,lower.id);
+  assert.equal((await service.courseCatalog(student)).courses.find((course)=>course.courseId===lower.id).enrolled,false);
 });

@@ -117,6 +117,14 @@ app.get('/api/v1/users/:userId/photo', async (request, response) => {
   } catch (error) { sendError(response, error); }
 });
 
+app.get('/api/v1/courses', authenticated(async (request,user)=>accounts.courses.listCourses(user)));
+app.get('/api/v1/me/course-catalog', authenticated(async (request,user)=>accounts.courses.courseCatalog(user)));
+app.post('/api/v1/me/course-enrollments', authenticated(async (request,user)=>accounts.courses.enroll(user,request.body)));
+app.delete('/api/v1/me/course-enrollments/:courseId', authenticated(async (request,user)=>accounts.courses.unenroll(user,request.params.courseId)));
+app.post('/api/v1/courses', authenticated(async (request,user)=>({status:201,body:await accounts.courses.create(user,request.body)})));
+app.patch('/api/v1/courses/:courseId', authenticated(async (request,user)=>accounts.courses.update(user,request.params.courseId,request.body)));
+app.get('/api/v1/courses/:courseId/members', authenticated(async (request,user)=>accounts.courses.members(user,request.params.courseId)));
+
 app.use((request, response) => {
   response.status(404).json({
     error: {

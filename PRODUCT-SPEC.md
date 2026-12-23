@@ -58,7 +58,7 @@ One active device. Switching phones needs a PIN reset by the student's coordinat
 - A course has name, code, credit value and one or more lecturer names as plain text. Starting a session asks which lecturer is teaching when there is more than one.
 - Joint courses (for example Mathematics for Engineers): each coordinator creates a copy for their own class and runs their own session.
 - Creating a course needs internet. Starting a session and checking in do not.
-- The server makes a random 7-byte course code when a course is created and derives the 3-byte course filter from its first three bytes. The server refuses same-school filter collisions. Student phones download their class course filters at login.
+- Coordinators enter the official course code from the department's Form B. The server trims it and saves it in uppercase, and rejects a duplicate within the same school, department, level, and semester. Separately, the server makes a random 7-byte BLE signal code and derives the 3-byte course filter from its first three bytes; the server refuses same-school filter collisions. Student phones download their class course filters at login.
 - Carryovers/resits: when the school-admin `carryoverCourses` switch is on, students may browse department courses in lower levels and enroll themselves. The app downloads filters for their own-class courses plus enrolled carryovers. It is off by default and requires internet to enroll; existing filters work offline.
 - Year advancement: at year rollover, the student confirms their next level/class. Keep the same account, profile, matricule and PIN; retain previous attendance under its original course and class history. Do not delete/recreate accounts. This is self-reported because no roster is required.
 
@@ -157,7 +157,7 @@ Lecturer accounts, face check at check-in, server push, French text, hall-ID loc
 
 ## Locked implementation details (Dec 10 2026)
 
-- BLE v02 uses 120-second slots and HMAC-SHA256 truncated to four bytes over version, session number, slot and course filter. Course filter is the first three bytes of the server's random seven-byte course code; same-school collisions are refused. Secret is 32 random bytes, lowercase hex only in session-upload JSON.
+- BLE v02 uses 120-second slots and HMAC-SHA256 truncated to four bytes over version, session number, slot and course filter. Course filter is the first three bytes of a separate server-generated random seven-byte BLE signal code; same-school collisions are refused. The official Form B course code is separate. Secret is 32 random bytes, lowercase hex only in session-upload JSON.
 - The sync window is inclusive through 14 x 24 hours after session end. Early end excludes slots after the end timestamp. Client session UUIDs make offline session and manual-mark retries idempotent.
 - Signed coordinator grants use Ed25519, canonical UTF-8 JSON and base64url signatures. Grants expire 14 calendar days after semester end. Access tokens last 30 days and rotate on refresh.
 - Fee lockout blocks service after a configurable school-set deadline; queued check-ins remain stored and sync once paid. Wallet lock periods are 30, 90 or 180 days, with account-PIN step-up. Note Hub uploads publish immediately and use private storage with short-lived links.
