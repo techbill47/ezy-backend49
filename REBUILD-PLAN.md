@@ -8,6 +8,8 @@ The `ezy-backend49` workspace and GitHub repository were created without the ear
 
 Phase 3 is implemented in migration 001 and merged. Phase 2 is still unfinished. Its server endpoints need account identity, coordinator appointment history, and course records, which are supplied by Phases 4, 5, and 6; QR handover also needs app-side support. Revisit and finish the Phase 2 server trust work as an explicit carryover in Phase 6, after those dependencies exist. Do not mark Phase 2 complete before its acceptance checks pass.
 
+Phase 6 step 1 now covers course and carryover models/APIs only. Courses belong to a configured semester. Their official code is supplied from Form B and is distinct from the private random BLE signal code/filter. Session upload, v02 sync, pending reconciliation, manual marks, reports and app-side QR work remain later Phase 6 items.
+
 ## What is kept and what changes
 
 Kept: the Express backend base (migrations 001 to 004, offline sessions, sync with `pending`, about 45 tests), the Flutter offline queue, PDF reports and marks conversion, the native Kotlin and Swift modules.

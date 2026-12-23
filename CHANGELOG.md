@@ -2,6 +2,14 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-23 - Implement Phase 6 step 1 course and enrollment foundation
+
+- Added migration `004_courses_enrollments.sql` with semester-scoped courses, official Form B codes, separate BLE signal codes/filters, and student carryover enrollments. No operational school or semester seed data was added.
+- Added own-class course listing, coordinator course create/update and member routes, carryover catalog/enroll/remove behavior, and course/filter data in account login/refresh bundles. Course creation derives the semester from exactly one active coordinator appointment for that semester; missing or ambiguous current semester/appointment is rejected. Official codes are trimmed/uppercased and unique per school, department, level, semester; BLE signal filters remain separately generated and school-unique.
+- Updated product, API, decision, BLE and screen references. Account deletion remains disabled and its policy remains draft. Phase 2 session trust is still incomplete; no session/attendance API was added.
+- Validation: baseline `npm test` after pulling merged PR #5 passed (16 pass, 9 database tests skipped); final `npm test` passed (17 pass, 14 DB tests skipped); `npm run test:db` passed all 31 tests against a fresh local disposable PostgreSQL cluster and random database, then the cluster/database were dropped. Syntax checks and `git diff --check` passed.
+- Remaining inputs: client-side course code capture and UI wiring are not part of this backend step. Carryover remains off unless school config enables it. Continue with session trust in a later Phase 6 step.
+
 ## 2026-12-23 - Mark deletion terms draft and expand Phase 5 security tests
 
 - Corrected `DECISIONS.md`, `OPEN-DECISIONS.md`, `API-CONTRACT.md`, and `SCREENS-SPEC.md`: deletion policy status is “Draft - pending approval, review required before launch.” Production admin service has explicit closed defaults for policy approval and attendance-retention readiness, so deletion completion remains disabled. The expiry command also requires an explicit policy-approved flag before it can touch records.
