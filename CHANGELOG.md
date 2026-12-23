@@ -2,6 +2,11 @@
 
 Keep newest entries first. Record backend project and documentation changes, why they were made, validation actually performed, and unresolved inputs. Review `API-CONTRACT.md` on every task and update it whenever API behavior changes. Do not claim checks that were not run.
 
+## 2026-12-23 - Confirm Phase 4 database migrations and tests
+
+- Recorded the user-run validation against the configured PostgreSQL database: `npm run migration:up` applied `001_school_foundation.sql` and `002_accounts.sql`; `npm test` passed all 12 tests.
+- No application code changed in this validation follow-up. PostgreSQL migration execution is now confirmed for the configured local database; production deployment and device/storage validation remain open.
+
 ## 2026-12-22 - Implement Phase 4 accounts
 
 - Added fresh migration `002` for student accounts, one-device binding, hashed access sessions, database-backed IP rate counters, coordinator appointment history, deletion requests, and “This is not me” reports. Migration `001` was left unchanged; no operational school or semester data is seeded.
