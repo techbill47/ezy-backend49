@@ -97,6 +97,11 @@ test('school provisioning requires a grace period before enabling fees', () => {
   assert.throws(() => validateSchoolConfig({ ...sample, settings }), /payWithinDays is required/);
 });
 
+test('school progression rollover remains an optional validated operational setting', () => {
+  assert.equal(validateSchoolConfig({ ...sample, settings: { ...sample.settings, academicYearRolloverDate: '2027-09-01' } }).settings.academicYearRolloverDate, '2027-09-01');
+  assert.throws(() => validateSchoolConfig({ ...sample, settings: { ...sample.settings, academicYearRolloverDate: '2027-02-30' } }), /valid calendar date/);
+});
+
 test('migration creates operational structure without inserting a real school or semester', async () => {
   const migration = await readFile(new URL('../migrations/001_school_foundation.sql', import.meta.url), 'utf8');
   assert.match(migration, /CREATE TABLE schools/);

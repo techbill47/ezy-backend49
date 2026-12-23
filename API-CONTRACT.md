@@ -77,6 +77,7 @@ SchoolSettings: {
   hallBeacons: bool,                                        // Reserved (phase 10)
   riskAlert: { percent: 50, minSessions: 3 },
   syncWindowDays: 14,
+  academicYearRolloverDate: "YYYY-MM-DD" | null,           // school-configured; progression refused while null
   semester: Semester | null
 }
 
@@ -111,10 +112,10 @@ Money: integer XAF
 
 ## 3. Public reference data
 
-### GET /schools (Public, Target)
+### GET /schools (Public, Built)
 Returns `[School]`. Short list, no paging. Lets the app support more than one school.
 
-### GET /schools/{schoolId}/registration-options (Public, Target)
+### GET /schools/{schoolId}/registration-options (Public, Built)
 ```
 Returns 200: { departments: [Department], levels: [string], settings: SchoolSettings }
 ```
@@ -129,35 +130,35 @@ Below recommended is a banner. Below minimum asks for an update but never blocks
 
 ## 4. Account and security
 
-Rate limits: student accounts lock after 5 wrong PINs for 15 minutes, doubling on repeated lockouts; additionally cap login at 100 attempts per IP per 15 minutes. Admin login locks after 5 wrong passwords for 15 minutes and caps at 20 attempts per IP per 15 minutes. HOD login caps at 10 failed attempts per IP per 15 minutes. Exceeding an IP cap returns `RATE_LIMITED` (429). HOD tokens last 12 hours. Photo and Note Hub files use private object storage; signed file URLs expire after 15 minutes. Retention periods are set only after school and local legal review; no arbitrary duration is hard-coded.
+Rate limits: student accounts lock after 5 wrong PINs for 15 minutes, doubling on repeated lockouts; additionally cap login at 100 attempts per IP per 15 minutes. Public deletion and “This is not me” requests are capped at 10 per IP per 15 minutes. Admin login locks after 5 wrong passwords for 15 minutes and caps at 20 attempts per IP per 15 minutes. HOD login caps at 10 failed attempts per IP per 15 minutes. Exceeding an IP cap returns `RATE_LIMITED` (429). HOD tokens last 12 hours. Photo and Note Hub files use private object storage; signed file URLs expire after 15 minutes. Retention periods are set only after school and local legal review; no arbitrary duration is hard-coded.
 
-### POST /auth/register (Public, Target)
+### POST /auth/register (Public, Built)
 ```
 Send: { schoolId, departmentId, level, matricule, name, phone, pin,
         consentAccepted: true, deviceId }
-Returns 201: { token, user, roleGrant: null, schoolSettings }
+Returns 201: { token, user, roleGrant: null, schoolSettings, class: null, courses: [], filters: [] }
 Errors: VALIDATION_FAILED (matricule pattern, pin not 4 digits, consent false),
         MATRICULE_TAKEN
 ```
 Everyone registers as a student. No role choice, no coordinator code. Matricule is checked against the school's pattern and stored in one standard case. Matricule is unique per school. The device is bound to the account.
 
-### POST /auth/login (Public, Target)
+### POST /auth/login (Public, Built)
 ```
 Send: { matricule, pin, deviceId, schoolId? }
-Returns 200: { token, user, roleGrant, schoolSettings, class, courses, filters }
+Returns 200: { token, user, roleGrant, schoolSettings, class: Class | null, courses: [], filters: [] }
 Errors: UNAUTHORIZED, ACCOUNT_LOCKED, DEVICE_NOT_ALLOWED
 ```
 `schoolId` is needed only when the same matricule exists in more than one school. Login includes the same cached app bundle as refresh so the student can start offline after first login.
 
-### POST /auth/logout (Target)
+### POST /auth/logout (Built)
 ```
 Returns 200: { ok: true }
 ```
 
-### GET /me (Target)
+### GET /me (Built)
 Returns `{ user, schoolSettings }`.
 
-### POST /me/refresh (Target)
+### POST /me/refresh (Built)
 ```
 Returns 200: {
   token, user, roleGrant, schoolSettings,
@@ -166,47 +167,47 @@ Returns 200: {
   filters: [string]
 }
 ```
-The Settings Refresh icon and login both use this bundle. Refresh rotates the access token and renews the signed role grant. Student phones keep the filters of their own class courses and enrolled carryovers, ignoring other signals. After a role change the Switch icon appears once the phone refreshes.
+At Phase 4, courses and filters are empty until Phase 6 adds course models. The Settings Refresh icon and login both use this bundle. Refresh rotates the access token and renews the signed role grant from current coordinator appointment and semester records. Grants are Ed25519 signatures over canonical UTF-8 JSON. Coordinator signing requires `ROLE_GRANT_PRIVATE_KEY` and `ROLE_GRANT_KEY_ID`; deployment must distribute matching public keys to supported clients. All authenticated requests require matching `X-Device-Id` and bearer token values tied to the same active device. After a role change the Switch icon appears once the phone refreshes.
 
-### POST /auth/set-pin (Target)
+### POST /auth/set-pin (Built: current-PIN change only)
 ```
 Send: { currentPin, newPin }              // normal change
   or  { temporaryPin, newPin }            // after a reset by the coordinator or admin
 Returns 200: { ok: true }
 ```
-Setting a new PIN bumps the token version. Other devices are signed out.
+The current-PIN change is built. Setting a new PIN bumps the token version and revokes sessions. Temporary-PIN reset support depends on coordinator/admin reset endpoints in Phase 5 and remains Target.
 
-### POST /me/academic-profile (Target)
-At configured academic-year rollover, student confirms their current level/class. This is self-reported because no roster is assumed. Server permits only a configured next level in the same department and keeps the account, matricule, PIN, profile and historical attendance.
+### POST /me/academic-profile (Built)
+At or after the configured `schoolSettings.academicYearRolloverDate` (`YYYY-MM-DD`), student confirms their current level/class. This is self-reported because no roster is assumed. Server permits only the next ordered level in the same department and keeps the account, matricule, PIN, profile and historical attendance. The date and level/class mapping are operational school configuration; progression is refused when the date is absent or has not arrived.
 ```
 Send: { level, classId }
 Returns 200: { user, schoolSettings, roleGrant: null }
 ```
 Any coordinator appointment must be refreshed and reissued for the new class; past records remain attached to their historical class/course.
 
-### POST /me/account-deletion (Target)
-Authenticated in-app request. Send `{ acknowledgeQueuedCheckinsLoss: boolean }`. If the device has queued check-ins and the field is false, return `UNSYNCED_DATA`. Returns `{ requestId, status: "pending", scheduledFor }`. The request can be cancelled by the caller before processing. On completion revoke tokens/devices and remove personal data not subject to disclosed retention or a legal hold.
+### POST /me/account-deletion (Built)
+Authenticated in-app request. Send `{ acknowledgeQueuedCheckinsLoss: boolean }`. Queued marks are local to the phone, so the server cannot verify whether the queue is non-empty; the client must warn and set the acknowledgement based on its local queue. Returns `{ requestId, status: "pending", scheduledFor }`. The request can be cancelled by the caller before processing. Completion and retention review are admin/operations work and are not implemented in Phase 4.
 
-### DELETE /me/account-deletion/{requestId} (Target)
+### DELETE /me/account-deletion/{requestId} (Built)
 Cancel a pending request before processing. Returns `{ requestId, status: "cancelled" }`.
 
-### POST /account-deletion-requests (Public, Target)
+### POST /account-deletion-requests (Public, Built)
 Web deletion path. Send `{ matricule, registeredPhone, message? }`; always return a generic `{ requestId, status: "received" }` to avoid account enumeration. Rate limited; support staff verify identity before processing. Website must link its privacy/retention explanation and provide request status/contact instructions.
 
-### POST /me/photo (Target)
+### POST /me/photo (Built; storage adapter required)
 Multipart field `photo`, small JPEG (about 30 KB), live camera, face only.
 ```
 Returns 200: { hasPhoto: true }
 ```
 Not forced. Registration works without a photo, then the app prompts the student to add one and the student can skip. The server cannot prove the picture is a live face, so that rule is enforced by the app.
 
-### GET /me/photo (Target)
+### GET /me/photo (Built; storage adapter required)
 Returns the student's own photo (`image/jpeg`) or 404.
 
-### GET /users/{userId}/photo (Target)
+### GET /users/{userId}/photo (Target; Phase 5 authorization)
 Allowed for coordinators of the same class and for admins only. Never HOD. Returns the JPEG or 404.
 
-### POST /reports/not-me (Public, Target)
+### POST /reports/not-me (Public, Built)
 ```
 Send: { schoolId, matricule, name, phone, message }
 Returns 201: { reportId }
@@ -216,6 +217,7 @@ Someone took the real student's matricule. The report goes to the admin.
 ### Lock and PIN rules (behaviour)
 - 5 wrong PINs lock the account 15 minutes, doubling on repeats, plus a high per-IP limit (Default).
 - One active device per account. A new phone needs a PIN reset by the coordinator (students) or the admin (coordinators).
+- Phase 4 stores PINs as salted scrypt hashes, stores only SHA-256 hashes of random bearer tokens, and binds one 128-bit hex installation ID per account. Five failed PINs invalidate active sessions and lock the account for 15 minutes; subsequent lock periods double. Login is limited to 100 attempts per IP per 15 minutes. Coordinator/admin PIN reset and device release are Phase 5.
 - Check-in confirmation uses the phone's own lock (fingerprint, Face ID, phone passcode) or a local check-in PIN. None of that touches the server and the account PIN is never used for it.
 
 ## 5. Courses and class (coordinator)
